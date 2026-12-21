@@ -2,7 +2,7 @@
 export function validateRecord(r) {
   const fail = message => { throw new Error(message); };
   const id = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
-  if (!r || !id(r.id) || !['garment', 'wear', 'wash', 'undo', 'delete'].includes(r.type)) fail('Invalid record id or type');
+  if (!r || !id(r.id) || !['garment', 'wear', 'wash', 'undo', 'delete', 'care', 'note'].includes(r.type)) fail('Invalid record id or type');
   if (typeof r.recordedAt !== 'string' || !/^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(r.recordedAt) || !Number.isFinite(Date.parse(r.recordedAt))) fail('recordedAt must include a timezone');
   const base = {id:r.id, type:r.type, recordedAt:r.recordedAt};
   if (r.type === 'garment') {
@@ -10,10 +10,19 @@ export function validateRecord(r) {
     if (r.photoHash !== null && !/^[a-f0-9]{64}$/.test(r.photoHash || '')) fail('Invalid photo reference');
     return {...base, name:r.name, group:r.group, photoHash:r.photoHash};
   }
+  if (r.type === 'care' || r.type === 'note') {
+    const value = r.type === 'care' ? r.stainNote : r.text;
+    if (!id(r.garmentId) || typeof value !== 'string' || value.length > 500) fail('Invalid garment note');
+    if (r.type === 'note') return {...base, garmentId:r.garmentId, text:value};
+    if (typeof r.ready !== 'boolean' || typeof r.stained !== 'boolean' ||
+        (r.stained && !r.ready) || (!r.stained && value)) fail('Invalid wash status');
+    return {...base, garmentId:r.garmentId, ready:r.ready, stained:r.stained, stainNote:value};
+  }
   if (r.type === 'wear') {
+    if (r.light !== undefined && typeof r.light !== 'boolean') fail('Invalid wear type');
     if (!id(r.garmentId) || !Number.isInteger(r.quantity) || r.quantity < 1 || r.quantity > 999) fail('Wear quantity must be between 1 and 999');
     if (r.wornOn !== null && (typeof r.wornOn !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(r.wornOn) || new Date(r.wornOn+'T12:00:00Z').toISOString().slice(0,10) !== r.wornOn)) fail('Invalid wear date');
-    return {...base,garmentId:r.garmentId,quantity:r.quantity,wornOn:r.wornOn};
+    return {...base,garmentId:r.garmentId,quantity:r.quantity,wornOn:r.wornOn,...(r.light ? {light:true} : {})};
   }
   if (r.type === 'delete') {
     if (!id(r.garmentId)) fail('Invalid garment reference');

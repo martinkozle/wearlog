@@ -4,9 +4,18 @@ export function project(records) {
   const deleted = new Set(records.filter(r => r.type === 'delete').map(r => r.garmentId));
   const washed = new Set(active.filter(r => r.type === 'wash').flatMap(r => r.wearIds));
   return active.filter(r => r.type === 'garment' && !deleted.has(r.id)).map(g => {
-    const history = active.filter(r => r.type === 'wear' && r.garmentId === g.id);
-    const wears = history.filter(r => !washed.has(r.id));
-    return {...g, wears, history, count: wears.reduce((n, r) => n + r.quantity, 0)};
+    const entries = active.filter(r => r.garmentId === g.id);
+    const history = entries.filter(r => r.type === 'wear' || r.type === 'care');
+    const current = history.filter(r => !washed.has(r.id));
+    const wears = current.filter(r => r.type === 'wear');
+    const latest = list => list.sort((a,b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt) || b.id.localeCompare(a.id))[0];
+    const care = latest(current.filter(r => r.type === 'care'));
+    const note = latest(entries.filter(r => r.type === 'note'))?.text || '';
+    const count = wears.reduce((n,r) => n + (r.light ? 0 : r.quantity), 0);
+    const light = wears.reduce((n,r) => n + (r.light ? r.quantity : 0), 0);
+    const last = history.map(r => r.wornOn).filter(Boolean).sort().at(-1);
+    return {...g, wears, history, current, note, count, light, last,
+      ready: !!care?.ready, stained: !!care?.stained, stainNote: care?.stainNote || ''};
   });
 }
 export function merge(remote, local) {
@@ -22,10 +31,11 @@ export function sortGarments(garments, order) {
     const right = b.name.trim();
     return Number(!left) - Number(!right) || garmentNames.compare(left, right);
   };
+  const weight = g => g.count + (g.light || 0) / 2;
   const compare = {
     newest: (a, b) => oldest(b, a),
-    least: (a, b) => a.count - b.count,
-    most: (a, b) => b.count - a.count,
+    least: (a, b) => weight(a) - weight(b),
+    most: (a, b) => weight(b) - weight(a),
     name: namedFirst
   };
   const primary = Object.hasOwn(compare, order) ? compare[order] : oldest;
