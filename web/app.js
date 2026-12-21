@@ -1,7 +1,7 @@
-import qrcode from './qrcode.js?v=build-0d03ce0c916a';
-import {createUpdater} from './updates.js?v=build-0d03ce0c916a';
-import {project, sortGarments, activeRecords, deletedGarments} from './model.js?v=build-0d03ce0c916a';
-import {validateRecord, photoHash, normalizeInviteCode} from './schema.js?v=build-0d03ce0c916a';
+import qrcode from './qrcode.js?v=build-120af494b77f';
+import {createUpdater} from './updates.js?v=build-120af494b77f';
+import {project, sortGarments, activeRecords, deletedGarments} from './model.js?v=build-120af494b77f';
+import {validateRecord, photoHash, normalizeInviteCode} from './schema.js?v=build-120af494b77f';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateLabel = s => new Date(s).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -337,10 +337,50 @@ function sync() {
 const sheet=$('dialog');
 let parentView=null, hasDraft=null, submitting=false;
 const allowMotion=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
+let motion=null;
+function canDismiss(){
+ return sheet.open && !submitting && !$('close').disabled &&
+  (!hasDraft?.() || confirm('Discard your unsaved changes?'));
+}
+function resetMotion(){
+ motion?.cancel();
+ motion=null;
+ drag=null;
+ sheet.style.translate='';
+ sheet.classList.remove('leaving');
+ $('form').inert=false;
+}
+sheet.addEventListener('close',resetMotion);
+function settleSheet(close,offset=0,speed=0){
+ // Measure the remaining trip from the actual release position, including the bottom gap.
+ const remaining=Math.max(0,innerHeight-sheet.getBoundingClientRect().top+8);
+ const target=close?offset+remaining:0;
+ if(!allowMotion() || !sheet.animate || offset===target){
+  resetMotion();
+  if(close)sheet.close();
+  return;
+ }
+ if(close){
+  sheet.classList.add('leaving');
+  $('form').inert=true;
+ }
+ const duration=close?Math.max(140,Math.min(300,remaining/(1.7+speed*.45))):245;
+ const animation=sheet.animate(
+  [{translate:'0 '+offset+'px'},{translate:'0 '+target+'px'}],
+  {duration,easing:close?'cubic-bezier(.26,.45,.52,1)':'cubic-bezier(.2,.92,.26,1.12)',fill:'forwards'}
+ );
+ motion=animation;
+ animation.onfinish=()=>{
+  if(motion!==animation)return;
+  if(close)sheet.close();
+  resetMotion();
+ };
+}
 function dismissSheet(){
- if(!sheet.open || submitting || $('close').disabled)return;
- if(hasDraft?.() && !confirm('Discard your unsaved changes?'))return;
+ if(sheet.classList.contains('leaving') || drag || !canDismiss())return;
+ resetMotion();
  if(parentView)parentView();
+ else if(matchMedia('(max-width:600px)').matches)settleSheet(true);
  else sheet.close();
 }
 $('close').onclick=dismissSheet;
@@ -360,20 +400,28 @@ sheet.addEventListener('click',e=>{
 const header=sheet.querySelector('.dialog-head');
 let drag=null;
 header.addEventListener('pointerdown',e=>{
- if(!e.isPrimary||e.button!==0||e.target.closest('button')||submitting)return;
- drag={id:e.pointerId,y:e.clientY};
+ if(!e.isPrimary||e.button!==0||e.target.closest('button')||submitting||motion)return;
+ drag={id:e.pointerId,y:e.clientY,offset:0,last:e.timeStamp,speed:0};
  header.setPointerCapture(e.pointerId);
 });
 header.addEventListener('pointermove',e=>{
  if(drag?.id!==e.pointerId)return;
- if(allowMotion())sheet.style.translate='0 '+Math.max(0,e.clientY-drag.y)+'px';
+ const offset=Math.max(0,e.clientY-drag.y);
+ const elapsed=e.timeStamp-drag.last;
+ if(elapsed>0)drag.speed=(offset-drag.offset)/elapsed;
+ drag.last=e.timeStamp;
+ drag.offset=offset;
+ if(allowMotion())sheet.style.translate='0 '+offset+'px';
 });
 function endDrag(e){
  if(drag?.id!==e.pointerId)return;
- const delta=e.clientY-drag.y;
+ const {offset,last,speed}=drag;
  drag=null;
- sheet.style.translate='';
- if(e.type==='pointerup' && delta>66)dismissSheet();
+ const velocity=e.timeStamp-last<90?Math.max(0,speed):0;
+ const threshold=Math.min(120,Math.max(64,sheet.offsetHeight*.2));
+ const dismiss=e.type==='pointerup' && (offset>=threshold || (offset>=48 && velocity>.65));
+ // The entire sheet moves with the finger, including when an editor is open.
+ settleSheet(dismiss && canDismiss(),offset,velocity);
 }
 header.addEventListener('pointerup',endDrag);
 header.addEventListener('pointercancel',endDrag);
@@ -388,6 +436,7 @@ window.visualViewport?.addEventListener('resize',fitSheet);
 window.visualViewport?.addEventListener('scroll',fitSheet);
 
 function dialog(title,content,buttons,onSubmit,back=null){
+ resetMotion();
  const nested=sheet.open;
  const returning=nested && parentView && !back;
  parentView=back;
@@ -417,7 +466,7 @@ function dialog(title,content,buttons,onSubmit,back=null){
  fitSheet();
  if(!nested)sheet.showModal();
  else{
-  $(back?'sheet-back':'close').focus({preventScroll:true});
+  $('dialog-title').focus({preventScroll:true});
   if(allowMotion()&&(returning||back)){
    $('dialog-content').animate([{transform:`translateX(${returning?-100:100}%)`,opacity:.3},{transform:'translateX(0)',opacity:1}],{duration:220,easing:'cubic-bezier(.2,.8,.25,1)'});
   }
@@ -939,7 +988,7 @@ function enterInvite() {
     return;
    }
    stream = camera;
-   const {default: decode} = await import('./qr-decoder.js?v=build-0d03ce0c916a');
+   const {default: decode} = await import('./qr-decoder.js?v=build-120af494b77f');
    if (generation !== session) return;
    video.srcObject = stream;
    video.hidden = false;
