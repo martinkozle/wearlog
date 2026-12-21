@@ -54,3 +54,7 @@ Names can be empty, up to 120 characters; wash groups are required, up to 80 cha
 Errors use `{"error":"message"}`: 400 malformed records, 401 sign-in needed, 403 cross-origin writes, 404 missing route/photo, 409 conflicting ID or missing photo upload, 413 size limit, 415 content type, and 503 missing deployment authentication configuration. Access itself can redirect unauthenticated requests to sign-in before they reach the Worker. Clients must treat these redirects as a sign-in requirement and preserve pending actions.
 
 The JSON export format remains version 1 and embeds photos for portability. It is separate from the sync protocol and applies to the active wardrobe.
+
+### Reminders
+
+The optional `/api/reminders` route uses the signed account and `X-Wearlog-Account`. GET returns the base64 application server public key. POST accepts an endpoint and the action `status`, `enable` or `disable`. Enable also requires an IANA `zone` and local `time` in 24-hour HH:MM at quarter-hour precision. Reminders apply across the account's current wardrobes.

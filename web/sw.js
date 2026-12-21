@@ -1,4 +1,4 @@
-const VERSION='2026.11.18.11';
+const VERSION='build-0660326e6144';
 const CACHE='wearlog-shell-'+VERSION;
 const SHELL=['/','/style.css?v='+VERSION,'/app.js?v='+VERSION,'/updates.js?v='+VERSION,'/qr-decoder.js?v='+VERSION,'/qrcode.js?v='+VERSION,'/model.js?v='+VERSION,'/schema.js?v='+VERSION,'/manifest.webmanifest','/icon.svg','/icon.png'];
 function valid(response,path){
@@ -59,5 +59,20 @@ self.addEventListener('fetch',event=>{
   const cached=await caches.match(request,{cacheName:CACHE});
   if(cached&&request.cache!=='reload'&&request.cache!=='no-store')return cached;
   return fetch(request);
+ })());
+});
+
+self.addEventListener('push',event=>{
+ event.waitUntil(self.registration.showNotification('Wearlog',{
+  body:'What did you wear today?',icon:'/icon.png',tag:'daily-wear'
+ }));
+});
+self.addEventListener('notificationclick',event=>{
+ event.notification.close();
+ event.waitUntil((async()=>{
+  const windows=await self.clients.matchAll({type:'window'});
+  const app=windows.find(client=>new URL(client.url).pathname==='/');
+  if(app)return app.focus();
+  return self.clients.openWindow('/');
  })());
 });

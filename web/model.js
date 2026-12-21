@@ -1,7 +1,19 @@
-export function project(records) {
+export function activeRecords(records) {
   const undone = new Set(records.filter(r => r.type === 'undo').flatMap(r => r.eventIds));
-  const active = records.filter(r => !undone.has(r.id));
-  const deleted = new Set(records.filter(r => r.type === 'delete').map(r => r.garmentId));
+  return records.filter(r => !undone.has(r.id));
+}
+
+export function deletedGarments(records) {
+  const active = activeRecords(records);
+  const deletions = active.filter(r => r.type === 'delete');
+  return active.filter(r => r.type === 'garment').map(g => ({
+    ...g, deletionIds: deletions.filter(r => r.garmentId === g.id).map(r => r.id)
+  })).filter(g => g.deletionIds.length);
+}
+
+export function project(records) {
+  const active = activeRecords(records);
+  const deleted = new Set(active.filter(r => r.type === 'delete').map(r => r.garmentId));
   const washed = new Set(active.filter(r => r.type === 'wash').flatMap(r => r.wearIds));
   return active.filter(r => r.type === 'garment' && !deleted.has(r.id)).map(g => {
     const entries = active.filter(r => r.garmentId === g.id);

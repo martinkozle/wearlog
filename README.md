@@ -27,12 +27,18 @@ Under **Manage** next to a wardrobe, any member can share a single-use invite by
 - **Add several:** select multiple gallery photos, choose a group, and crop each with **Save & next**. Skip unwanted photos or stop whenever you like; saved garments are kept.
 - **Log a wear:** tap **+1 Wear** for regular use or **+1 Light** for a short outing. Counts stay separate. Least and most worn sorting use half weight for light wears. The last-worn label uses the latest known wear date.
 - **Catch up:** open a garment to add several past wears, with an optional date.
-- **Check history:** see previous entries and undo mistakes.
+- **Check history:** open **History** to undo a wear, status change, note edit or wash. Undoing a shared load affects every item in it. Find deleted pieces in **Settings → Deleted garments**.
 - **Mark for wash:** move a garment to Ready for wash even if you missed every wear. **Make available** returns it to rotation without adding a wear and clears any stain flag and stain note.
-- **Keep notes:** tap a garment photo to add a lasting garment note, such as a small hole. On a marked garment, tap **Flag stain**, then **Edit notes** to describe the stain. Notes are shared with wardrobe members. Clearing a note removes it from view. Previous entries remain in the event log and backups.
+- **Keep notes:** tap a garment photo to add a lasting garment note, such as a small hole. Use the separate stain editor to flag a garment for pretreatment and optionally describe the stain. Notes are shared with wardrobe members. Clearing a note removes it from view. Previous entries remain in the event log and backups.
 - **Wash a load:** choose a group and open **Wash a load**. Marked pieces are selected, with stains and pretreatment notes first. Add individual worn garments or **Select all worn**. A wash resets both counts and clears the wash flag and stain note. Undo restores them.
 
 Wearlog shows the current count so you can decide when to wash. Photos are saved as cropped 640×640 JPEGs.
+
+## Daily reminders
+
+Choose **Settings → Daily reminder** on the device you want to notify. Choose a quarter-hour and enable notifications. On iPhone and iPad, open the installed Home Screen app on iOS or iPadOS 16.4 or later. Use the same screen to change the time, update the saved time zone after travel, or turn off reminders.
+
+A regular or light wear dated today and synced under your account in any current wardrobe suppresses the reminder. Other members’ wears, undone entries and undated entries do not count. Unsynced activity is invisible to the server. Delivery depends on your network, browser and device notification settings. The lock screen message contains no garment details.
 
 ## Hosting
 
@@ -90,6 +96,6 @@ Photos upload separately from records. Sync uses a server cursor to fetch new ev
 
 Use **Settings → Update & reload** to download the current app without clearing garments or pending entries. The installed app version is shown in Settings. If an older cached interface is stuck, open `/update` on the same hostname for the recovery page.
 
-For frontend releases, bump `web/version.json`. The build versions the HTML, module imports, and offline shell together. New workers activate once their files download, and the app shows an update action while preserving unfinished forms.
+Run `npm run build` and commit the generated files. The build ID comes from the app files and is independent of the date. Never edit the version by hand. The build versions the HTML, module imports, and offline shell together. New workers activate once their files download, and the app shows an update action while preserving unfinished forms.
 
 To refresh the README screenshots using a temporary local demo wardrobe, run `python scripts/screenshots.py` after building. Photo sources and requirements are in [the image credits](docs/images/CREDITS.md).
