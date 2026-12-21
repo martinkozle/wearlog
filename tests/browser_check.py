@@ -262,14 +262,38 @@ with sync_playwright() as p:
     page.locator('.brand').click()
     assert page.evaluate('history.length') == original_history
     expect(page.locator('#create-wardrobe')).to_be_hidden()
-    page.evaluate('''() => {
-      for (const [type, x] of [['touchstart', 36], ['touchend', 132]]) {
-        const touch = new Touch({identifier:1,target:document.body,clientX:x,clientY:120});
-        document.body.dispatchEvent(new TouchEvent(type,{bubbles:true,
-          touches:type==='touchstart'?[touch]:[],changedTouches:[touch]}));
-      }
-    }''')
-    expect(page.locator('#wardrobe-menu')).to_be_visible()
+    drawer=page.locator('#wardrobe-menu')
+    def slide_drawer(start,end):
+        return page.evaluate('''([start,end])=>{
+          const menu=document.querySelector('#wardrobe-menu');
+          const target=menu.open?menu:document.body;
+          let position;
+          for(const [type,x] of [['touchstart',start],['touchmove',end],['touchend',end]]){
+            const touch=new Touch({identifier:1,target,clientX:x,clientY:120});
+            target.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,
+              touches:type==='touchend'?[]:[touch],changedTouches:[touch]}));
+            if(type==='touchmove')position=menu.getBoundingClientRect().left;
+          }
+          return position;
+        }''',[start,end])
+    def settled_drawer():
+        drawer.evaluate('d=>Promise.all(d.getAnimations().map(a=>a.finished))')
+        expect(drawer).to_be_visible()
+    assert slide_drawer(36,158)<0
+    settled_drawer()
+    assert slide_drawer(240,215)<0
+    settled_drawer()
+    assert slide_drawer(240,100)<0
+    expect(drawer).to_be_hidden()
+    for action in ['Escape','outside','close']:
+        page.locator('#open-wardrobes').click()
+        settled_drawer()
+        if action=='Escape':page.keyboard.press('Escape')
+        elif action=='outside':page.touchscreen.tap(378,180)
+        else:page.locator('#close-wardrobes').click()
+        expect(drawer).to_be_hidden()
+    slide_drawer(36,158)
+    settled_drawer()
 
     def wardrobe_action(selector):
         page.locator('#open-wardrobes').click()

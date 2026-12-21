@@ -1,7 +1,7 @@
-import qrcode from './qrcode.js?v=build-120af494b77f';
-import {createUpdater} from './updates.js?v=build-120af494b77f';
-import {project, sortGarments, activeRecords, deletedGarments} from './model.js?v=build-120af494b77f';
-import {validateRecord, photoHash, normalizeInviteCode} from './schema.js?v=build-120af494b77f';
+import qrcode from './qrcode.js?v=build-6e72a2a39758';
+import {createUpdater} from './updates.js?v=build-6e72a2a39758';
+import {project, sortGarments, activeRecords, deletedGarments} from './model.js?v=build-6e72a2a39758';
+import {validateRecord, photoHash, normalizeInviteCode} from './schema.js?v=build-6e72a2a39758';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateLabel = s => new Date(s).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -124,17 +124,14 @@ function render() {
    button.textContent = name;
    button.dataset.wardrobe = id;
    if (id === activeId) button.setAttribute('aria-current', 'true');
-   button.onclick = () => void selectWardrobe(id);
+   button.onclick = () => closeDrawer(()=>selectWardrobe(id));
    const manage = document.createElement('button');
    manage.type = 'button';
    manage.className = 'quiet wardrobe-manage';
    manage.dataset.manageWardrobe = id;
    manage.setAttribute('aria-label', 'Manage ' + name);
    manage.textContent = 'Manage';
-   manage.onclick = () => {
-    $('wardrobe-menu').close();
-    void manageWardrobe(id);
-   };
+   manage.onclick = () => closeDrawer(()=>manageWardrobe(id));
    const row = document.createElement('div');
    row.className = 'wardrobe-menu-row';
    row.append(button, manage);
@@ -226,7 +223,7 @@ async function setActive(nextProfile, id) {
   if (key !== scope || profile?.account !== nextProfile.account) {
    const saved = key ? await load(key) : null;
    if ($('dialog').open) $('dialog').close();
-   if ($('wardrobe-menu').open) $('wardrobe-menu').close();
+   if (drawer.open) interruptDrawer();
    $('toast').hidden = true;
    state = saved || blankState();
    scope = key;
@@ -988,7 +985,7 @@ function enterInvite() {
     return;
    }
    stream = camera;
-   const {default: decode} = await import('./qr-decoder.js?v=build-120af494b77f');
+   const {default: decode} = await import('./qr-decoder.js?v=build-6e72a2a39758');
    if (generation !== session) return;
    video.srcObject = stream;
    video.hidden = false;
@@ -1138,7 +1135,6 @@ function confirmLeave(path, account, id, name, last, key) {
   });
 }
 async function selectWardrobe(id) {
- $('wardrobe-menu').close();
  if (id === activeId) return;
  const account = profile.account;
  switching = true;
@@ -1154,50 +1150,131 @@ async function selectWardrobe(id) {
   void sync();
  }
 }
-function openWardrobeMenu() {
- if ($('open-wardrobes').disabled || $('dialog').open || $('wardrobe-menu').open) return;
- $('wardrobe-menu').showModal();
+const drawer=$('wardrobe-menu');
+let drawerGesture=null, drawerMotion=null, drawerClosing=false;
+function drawerWidth(){
+ return drawer.offsetWidth + parseFloat(getComputedStyle(drawer).marginLeft);
 }
-$('open-wardrobes').onclick = openWardrobeMenu;
-$('close-wardrobes').onclick = () => $('wardrobe-menu').close();
-$('wardrobe-menu').onclick = event => {
- if (event.target === $('wardrobe-menu') && event.clientX > $('wardrobe-menu').getBoundingClientRect().right) $('wardrobe-menu').close();
-};
-for (const [id, action] of [['create-wardrobe', createWardrobe], ['enter-invite', enterInvite]]) {
- $(id).onclick = () => {
-  $('wardrobe-menu').close();
-  void action();
+function revealDrawer(){
+ if($('open-wardrobes').disabled || sheet.open || drawer.open)return false;
+ drawer.showModal();
+ drawer.style.transform='translateX(-'+drawerWidth()+'px)';
+ return true;
+}
+function settleDrawer(open,afterClose){
+ if(!drawer.open || drawerClosing)return;
+ const start=getComputedStyle(drawer).transform;
+ const end='translateX('+(open?0:-drawerWidth())+'px)';
+ drawerMotion?.cancel();
+ drawerMotion=null;
+ drawerGesture=null;
+ drawerClosing=!open;
+ drawer.classList.toggle('closing',!open);
+ drawer.style.removeProperty('--reveal');
+ drawer.style.transform=end;
+ const finish=()=>{
+  drawerMotion=null;
+  drawerClosing=false;
+  if(!open && drawer.open){
+   drawer.close();
+   drawer.classList.remove('closing');
+   afterClose?.();
+  }
  };
+ if(!allowMotion() || !drawer.animate){finish();return;}
+ const motion=drawer.animate([{transform:start},{transform:end}],{
+  duration:open?265:210,easing:open?'cubic-bezier(.18,.85,.26,1)':'cubic-bezier(.32,.15,.55,1)'
+ });
+ drawerMotion=motion;
+ motion.onfinish=()=>{if(drawerMotion===motion)finish();};
 }
-$('first-wardrobe').onclick = createWardrobe;
-let swipeStart;
-document.addEventListener('touchstart', event => {
- const touch = event.touches[0];
- const nearLeft = touch.clientX >= 18 && touch.clientX <= Math.min(100, innerWidth * .27);
- swipeStart = event.touches.length === 1 && nearLeft && !$('dialog').open && !$('wardrobe-menu').open
-  ? {x: touch.clientX, y: touch.clientY} : null;
-}, {passive: true});
-document.addEventListener('touchmove', event => {
- if (!swipeStart) return;
- const touch = event.touches[0];
- const dx = touch.clientX - swipeStart.x;
- const dy = Math.abs(touch.clientY - swipeStart.y);
- if (event.touches.length !== 1 || dx < -15 || dy > 30 && dy > dx) {
-  swipeStart = null;
- } else if (dx >= 54 && dx > dy * 1.5) {
-  if (event.cancelable) event.preventDefault();
-  swipeStart = null;
-  openWardrobeMenu();
+function closeDrawer(afterClose){
+ settleDrawer(false,afterClose);
+}
+function interruptDrawer(){
+ drawerMotion?.cancel();
+ drawerMotion=drawerGesture=null;
+ drawerClosing=false;
+ drawer.classList.remove('closing');
+ drawer.style.removeProperty('--reveal');
+ drawer.close();
+}
+$('open-wardrobes').onclick=()=>{if(revealDrawer())settleDrawer(true);};
+$('close-wardrobes').onclick=()=>closeDrawer();
+drawer.oncancel=e=>{e.preventDefault();closeDrawer();};
+drawer.onclick=e=>{
+ if(e.target!==drawer)return;
+ const box=drawer.getBoundingClientRect();
+ if(e.clientX<box.left || e.clientX>box.right || e.clientY<box.top || e.clientY>box.bottom)closeDrawer();
+};
+for(const [id,action] of [['create-wardrobe',createWardrobe],['enter-invite',enterInvite]]){
+ $(id).onclick=()=>closeDrawer(action);
+}
+$('first-wardrobe').onclick=createWardrobe;
+
+// Let vertical scrolling win until the gesture has a clear horizontal direction.
+function cancelDrawerGesture(){
+ const gesture=drawerGesture;
+ drawerGesture=null;
+ if(gesture?.tracking)settleDrawer(!gesture.opening);
+}
+document.addEventListener('touchstart',e=>{
+ if(e.touches.length!==1){cancelDrawerGesture();return;}
+ if(sheet.open || drawerClosing)return;
+ const {clientX:x,clientY:y}=e.touches[0];
+ const opening=!drawer.open;
+ // Leave the very edge for the browser's Back gesture.
+ if(opening && (x<18 || x>Math.min(100,innerWidth*.27) || $('open-wardrobes').disabled))return;
+ drawerGesture={opening,x,y,lastX:x,lastTime:e.timeStamp,speed:0,tracking:false};
+},{passive:true});
+function trackDrawer(touch,time){
+ const g=drawerGesture;
+ if(!g || !touch)return false;
+ const dx=touch.clientX-g.x;
+ const dy=Math.abs(touch.clientY-g.y);
+ const distance=g.opening?dx:-dx;
+ if(!g.tracking){
+  if((dy>10 && dy>=Math.abs(dx)) || distance < -10){drawerGesture=null;return false;}
+  if(distance<10 || distance<dy*1.5)return false;
+  if(g.opening && !revealDrawer()){drawerGesture=null;return false;}
+  // Re-grabbing a moving drawer starts at its current position.
+  g.width=drawerWidth();
+  g.start=g.opening?-g.width:drawer.getBoundingClientRect().left-parseFloat(getComputedStyle(drawer).marginLeft);
+  drawerMotion?.cancel();
+  drawerMotion=null;
+  g.tracking=true;
  }
-}, {passive: false});
-document.addEventListener('touchend', event => {
- if (!swipeStart) return;
- const touch = event.changedTouches[0];
- const dx = touch.clientX - swipeStart.x;
- if (!event.touches.length && dx >= 54 && dx > Math.abs(touch.clientY - swipeStart.y) * 1.5) openWardrobeMenu();
- swipeStart = null;
-}, {passive: true});
-document.addEventListener('touchcancel', () => { swipeStart = null; }, {passive: true});
+ if(touch.clientX!==g.lastX && time>g.lastTime){
+  g.speed=(touch.clientX-g.lastX)/(time-g.lastTime)*(g.opening?1:-1);
+  g.lastTime=time;
+  g.lastX=touch.clientX;
+ }
+ g.distance=Math.max(0,Math.min(g.width,distance));
+ if(allowMotion()){
+  const offset=Math.min(0,Math.max(-g.width,g.start+dx));
+  drawer.style.setProperty('--reveal',1+offset/g.width);
+  drawer.style.transform='translateX('+offset+'px)';
+ }
+ return true;
+}
+document.addEventListener('touchmove',e=>{
+ if(!drawerGesture)return;
+ if(e.touches.length!==1 || !e.cancelable){cancelDrawerGesture();return;}
+ if(trackDrawer(e.touches[0],e.timeStamp))e.preventDefault();
+},{passive:false});
+document.addEventListener('touchend',e=>{
+ const g=drawerGesture;
+ if(!g)return;
+ const tracked=trackDrawer(e.changedTouches[0],e.timeStamp);
+ drawerGesture=null;
+ if(!tracked)return;
+ // Suppress the synthetic tap on a wardrobe row after a drag.
+ if(e.cancelable)e.preventDefault();
+ const speed=e.timeStamp-g.lastTime<100?g.speed:0;
+ const commit=speed>-.5 && (g.distance>=g.width*.28 || (g.distance>=36 && speed>.55));
+ settleDrawer(commit?g.opening:!g.opening);
+},{passive:false});
+document.addEventListener('touchcancel',cancelDrawerGesture,{passive:true});
 $('signin').onclick = () => {
  const token = inviteToken();
  location.assign('/auth/resume' + (token ? '?invite=' + encodeURIComponent(token) : ''));
