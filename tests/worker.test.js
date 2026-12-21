@@ -30,6 +30,8 @@ test('Worker storage and protocol in workerd',async t=>{
   let response=await mf.dispatchFetch('http://localhost/api/photos/'+hash,{method:'PUT',headers:{...headers,'Content-Type':'image/jpeg'},body:bytes});assert.equal(response.status,200);
   response=await mf.dispatchFetch('http://localhost/api/photos/'+hash,{headers});assert.equal(response.status,404);
   response=await mf.dispatchFetch('http://localhost/api/photos/'+'0'.repeat(64),{method:'PUT',headers:{...headers,'Content-Type':'image/jpeg'},body:bytes});assert.equal(response.status,400);
+  const edit={type:'edit',id:'missing',garmentId:'g',recordedAt:garment.recordedAt,photoHash:'0'.repeat(64)};
+  assert.equal((await send(mf,[edit])).status,409);
   const r={...garment,id:'photo-g',photoHash:hash};assert.equal((await send(mf,[r])).status,200);
   response=await mf.dispatchFetch('http://localhost/api/photos/'+hash,{headers});assert.equal(response.status,200);assert.deepEqual(new Uint8Array(await response.arrayBuffer()),bytes);
   const db=await mf.getD1Database('DB');assert.equal((await db.prepare('SELECT body FROM wardrobe_records WHERE id=?').bind('photo-g').first()).body.includes('base64'),false);

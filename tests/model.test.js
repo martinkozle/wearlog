@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {project, merge, sortGarments} from '../web/model.js';
+import {project, merge, sortGarments, archivedGarments, wardrobeActivity} from '../web/model.js';
 const garment={id:'g',type:'garment',name:'Blue',group:'Merino'};
 const wear=(id,q=1)=>({id,type:'wear',garmentId:'g',quantity:q,wornOn:null});
 test('a wash clears only observed wears; delayed offline wear survives',()=>{const records=[garment,wear('a',2),{id:'wash',type:'wash',wearIds:['a']},wear('b')];assert.equal(project(records)[0].count,1);assert.equal(project([records[0],records[3],records[2],records[1]])[0].count,1);});
@@ -78,4 +78,28 @@ test('unknown totals preserve individual wears and a wash resets date and uncert
  assert.equal(undo.last,known.wornOn);
  assert.equal(project([...trip,{type:'undo',eventIds:['trip']}])[0].unknown,false);
  assert.throws(()=>validateRecord({...mark,garmentId:null}));
+});
+
+test('edits merge by field and undo independently across archive and restore',()=>{
+ const base={type:'edit',id:'rename',garmentId:'g',recordedAt:'2026-11-18T12:00:00Z'};
+ for(const patch of [{},{group:' '},{name:1},{photoHash:'invalid'}])assert.throws(()=>validateRecord({...base,...patch}));
+ const records=[validateRecord({...base,name:'Slate'}),garment,wear('w'),
+  validateRecord({...base,id:'group',group:'Wool'}),
+  validateRecord({...base,id:'hide',type:'archive'})];
+ assert.equal(project(records).length,0);
+ assert.equal(archivedGarments(records)[0].name,'Slate');
+ records.push({type:'undo',id:'restore',eventIds:['hide','rename']});
+ const [item]=project(records);
+ assert.deepEqual([item.name,item.group,item.count],['Blue','Wool',1]);
+ assert.deepEqual(archivedGarments(records),[]);
+});
+
+test('activity presents a shared wash once with each affected garment',()=>{
+ const records=[garment,{...garment,id:'other',group:'Cotton'},wear('a'),wear('b'),
+  {...wear('c'),garmentId:'other'},{type:'wash',id:'wash',wearIds:['a','b','c']}];
+ const washes=()=>wardrobeActivity(records).filter(row=>row.event.type==='wash');
+ assert.deepEqual(washes().map(row=>row.items.map(g=>g.id)),[['g','other']]);
+ records.push({type:'undo',id:'undo',eventIds:['wash']});
+ assert.deepEqual(washes(),[]);
+ assert.deepEqual(project(records).map(g=>g.count),[2,1]);
 });
