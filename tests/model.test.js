@@ -21,3 +21,32 @@ test('garment sorting uses dates, current wear counts, and named garments first'
  assert.deepEqual(ids('name'), ['c', 'a', 'b']);
  assert.deepEqual(garments.map(garment => garment.id), ['a', 'b', 'c']);
 });
+
+import {validateRecord} from '../web/schema.js';
+test('a zero-wear wash clears observed care, retains garment notes and supports undo',()=>{
+ const base={garmentId:'g',recordedAt:'2026-11-18T01:00:00Z'};
+ const care=validateRecord({...base,id:'c',type:'care',ready:true,stained:true,stainNote:'Oil'});
+ const note=validateRecord({...base,id:'n',type:'note',text:'Small hole'});
+ const wash={id:'wash',type:'wash',wearIds:['c']};
+ const records=[garment,care,note,wash];
+ const [clean]=project(records);
+ assert.equal(clean.ready,false);
+ assert.equal(clean.stainNote,'');
+ assert.equal(clean.note,'Small hole');
+ const [restored]=project([...records,{type:'undo',eventIds:['wash']}].reverse());
+ assert.equal(restored.stainNote,'Oil');
+ assert.equal(restored.ready,true);
+ assert.equal(restored.count,0);
+ assert.throws(()=>validateRecord({...care,stained:false}));
+ assert.throws(()=>validateRecord({...note,text:'x'.repeat(501)}));
+});
+test('light wears stay separate and count half only for sorting',()=>{
+ const light=validateRecord({...wear('l',3),light:true,recordedAt:'2026-11-18T00:00:00Z',wornOn:'2026-11-16'});
+ const [g]=project([garment,light,wear('a'),{...wear('b'),wornOn:'2026-11-13'}]);
+ assert.equal(g.count,2);
+ assert.equal(g.light,3);
+ assert.equal(g.last,'2026-11-16');
+ const other={...g,id:'other',count:3,light:0};
+ assert.deepEqual(sortGarments([g,other],'least'),[other,g]);
+ assert.equal(project([garment,light,{type:'wash',wearIds:['l']}])[0].light,0);
+});

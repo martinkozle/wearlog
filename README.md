@@ -1,6 +1,6 @@
 # Wearlog
 
-Wearlog helps you remember how many times you've worn your clothes since washing them. Add a photo of each garment, tap **+1 Wear now** when you put it on, and record a wash when it's ready for a fresh start.
+Wearlog helps you remember how many times you've worn your clothes since washing them. Add a photo of each garment, tap **+1 Wear** when you put it on, and record a wash when it's ready for a fresh start.
 
 Install it on your phone as a progressive web app. Wears save immediately on the device, work offline, and sync across devices automatically whenever the app is open with an internet connection.
 
@@ -25,10 +25,12 @@ Under **Manage** next to a wardrobe, any member can share a single-use invite by
 
 - **Add a garment:** choose or paste a photo, drag and zoom to crop it, and select an existing wash group or create one. Names are optional.
 - **Add several:** select multiple gallery photos, choose a group, and crop each with **Save & next**. Skip unwanted photos or stop whenever you like; saved garments are kept.
-- **Log a wear:** tap **+1 Wear now** to record today's wear and the time you logged it.
+- **Log a wear:** tap **+1 Wear** for regular use or **+1 Light** for a short outing. Counts stay separate. Least and most worn sorting use half weight for light wears. The last-worn label uses the latest known wear date.
 - **Catch up:** open a garment to add several past wears, with an optional date.
 - **Check history:** see previous entries and undo mistakes.
-- **Wash a load:** select a group to preselect its worn garments, then untick anything you're leaving out.
+- **Mark for wash:** move a garment to Ready for wash even if you missed every wear. **Make available** returns it to rotation without adding a wear and clears any stain flag and stain note.
+- **Keep notes:** tap a garment photo to add a lasting garment note, such as a small hole. On a marked garment, tap **Flag stain**, then **Edit notes** to describe the stain. Notes are shared with wardrobe members. Clearing a note removes it from view. Previous entries remain in the event log and backups.
+- **Wash a load:** choose a group and open **Wash a load**. Marked pieces are selected, with stains and pretreatment notes first. Add individual worn garments or **Select all worn**. A wash resets both counts and clears the wash flag and stain note. Undo restores them.
 
 Wearlog shows the current count so you can decide when to wash. Photos are saved as cropped 640×640 JPEGs.
 
