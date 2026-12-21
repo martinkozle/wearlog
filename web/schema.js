@@ -2,7 +2,7 @@
 export function validateRecord(r) {
   const fail = message => { throw new Error(message); };
   const id = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
-  if (!r || !id(r.id) || !['garment', 'wear', 'wash', 'undo', 'delete', 'care', 'note'].includes(r.type)) fail('Invalid record id or type');
+  if (!r || !id(r.id) || !['garment', 'wear', 'wash', 'undo', 'delete', 'care', 'note', 'unknown'].includes(r.type)) fail('Invalid record id or type');
   if (typeof r.recordedAt !== 'string' || !/^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(r.recordedAt) || !Number.isFinite(Date.parse(r.recordedAt))) fail('recordedAt must include a timezone');
   const base = {id:r.id, type:r.type, recordedAt:r.recordedAt};
   if (r.type === 'garment') {
@@ -24,7 +24,7 @@ export function validateRecord(r) {
     if (r.wornOn !== null && (typeof r.wornOn !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(r.wornOn) || new Date(r.wornOn+'T12:00:00Z').toISOString().slice(0,10) !== r.wornOn)) fail('Invalid wear date');
     return {...base,garmentId:r.garmentId,quantity:r.quantity,wornOn:r.wornOn,...(r.light ? {light:true} : {})};
   }
-  if (r.type === 'delete') {
+  if (r.type === 'delete' || r.type === 'unknown') {
     if (!id(r.garmentId)) fail('Invalid garment reference');
     return {...base, garmentId:r.garmentId};
   }
