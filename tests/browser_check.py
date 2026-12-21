@@ -245,7 +245,7 @@ with sync_playwright() as p:
     page.locator('#recycle').click()
     expect(page.locator('#dialog-title')).to_have_text('Deleted garments')
     pull_header(25)
-    page.wait_for_function("!document.querySelector('#dialog').getAnimations().length")
+    page.locator("#dialog").evaluate("d=>Promise.all(d.getAnimations().map(a=>a.finished))")
     expect(page.locator('#sheet-back')).to_be_visible()
     assert page.locator('#dialog').evaluate("d=>!d.style.translate")
     pull_header(130)
