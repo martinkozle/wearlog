@@ -23,6 +23,12 @@ Under **Manage** next to a wardrobe, any member can share a single-use invite by
 
 ## Everyday use
 
+Tap a photo and choose **Edit** to change the name, wash group or photo. You can crop the saved square image again. Choose the original from your gallery if you need more of the frame. Under **Manage garment**, archiving sets a garment aside with its notes and wear history intact. Restore it from **Archived garments** in the side menu.
+
+Open **Activity** in the side menu to undo an action across any wash group in the current wardrobe. A shared wash appears once. Review all affected garments before undoing the load. Changes apply to everyone sharing the wardrobe.
+
+Wearlog follows your device’s dark mode and reduced motion preferences.
+
 - **Add a garment:** choose or paste a photo, drag and zoom to crop it, and select an existing wash group or create one. Names are optional.
 - **Add several:** select multiple gallery photos, choose a group, and crop each with **Save & next**. Skip unwanted photos or stop whenever you like; saved garments are kept.
 - **Log a wear:** tap **+1 Wear** for regular use or **+1 Light** for a short outing. Counts stay separate. Least and most worn sorting use half weight for light wears. The last-worn label uses the latest known wear date since washing. Washed garments show Fresh.

@@ -144,3 +144,46 @@ form label.check-line{display:flex;align-items:center;gap:10px;min-height:44px;f
 .dialog-head h2:focus{outline:none}
 .dialog-head button{-webkit-tap-highlight-color:transparent}
 #dialog.leaving::backdrop{opacity:0;transition:opacity .18s ease-out}
+
+.rack span{display:inline-block}
+.flying-photo{position:fixed;inset:auto;margin:0;padding:0;border:0;border-radius:10px;pointer-events:none;transform-origin:top left;object-fit:cover;box-shadow:0 6px 24px #10171433}
+#edit-garment{margin-left:auto;display:flex;align-items:center;gap:4px;padding:6px;font-size:14px}
+.detail-summary>div{min-width:0}
+.detail-summary .detail-photo{flex-shrink:0}
+.activity li{gap:10px;padding:12px 0}
+.activity img{object-fit:cover;border-radius:9px}
+.activity span{flex:1;min-width:0;line-height:1.45}
+.activity strong{display:block;font-size:14px;margin-bottom:2px}
+.activity .quiet{font-size:13px;padding:8px 4px}
+#earlier{width:100%;margin-top:12px}
+#archive-garment{display:block;margin:auto}
+#archived{border-bottom:1px solid var(--border);border-radius:0;padding-bottom:16px}
+@media(max-width:400px){
+ .detail-summary{gap:10px;padding:10px}
+ .detail-summary .detail-photo{width:64px;height:64px}
+ #edit-garment{flex-direction:column;font-size:12px}
+}
+@media(prefers-color-scheme:dark){
+ :root{color-scheme:dark;--green:#99d9b9;--muted:#a5b8ae;--border:#35443e;--ink:#edf5ef;--surface:#1a2420;--raised:#24332d;background:#101714;color:var(--ink)}
+ .app-header{background:#101714f5}
+ .empty,.card,dialog,.action-row,.secondary,.garment-sort,.wardrobe-option{color:var(--ink);background:var(--surface)}
+ .icon-button,.action-row>.glyph,.optional,.batch-progress>div>span:first-child{color:var(--muted)}
+ .primary{background:#9ddcbd;color:#102b20}
+ .primary:hover{background:#b4ebd0}
+ .photo-button,.detail-summary,.secondary:hover,.icon-button:hover,.action-row:hover,#timeline summary:hover{background:var(--raised)}
+ .detail-summary small{color:#bbd2c5}
+ .badge,.tile,.wear,.wardrobe-option[aria-current=true],.update-notice{color:#afe7ca;background:#203e32;border-color:#355844}
+ .wear:hover{background:#2c5042}
+ .card .notes-link{color:var(--green)}
+ #edit-stain .tile,.stain,.warning{background:#493422;color:#ffcf99}
+ .count .unknown{color:#ffcf99}
+ #single-wash .tile{background:#203a4b;color:#aadcf8}
+ .danger,.danger:hover{background:#3d2827;border-color:#66433f;color:#ffb5a8}
+ #form-error,#delete-garment{color:#ffab9d}
+ dialog::backdrop{background:#020905a8}
+ #dialog .dialog-head::before{background:#51665b}
+ select,form select,input:not([type=checkbox]):not([type=range]),textarea,.upload-area,.upload-area:not(:disabled):hover{background:#141e19;color:var(--ink);border-color:#465a4f}
+ .history li,.wash-row{border-color:var(--border)}
+ #toast,.celebration .reward{background:#c3e5d4;color:#152c22}
+ #toast button{color:#204c37}
+}

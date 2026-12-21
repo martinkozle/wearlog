@@ -106,7 +106,7 @@ async function handle(request,env,ctx) {
   const input = await readJson(request);
   if(!input||!Array.isArray(input.records)||input.records.length>25||!Number.isSafeInteger(input.cursor??0)||(input.cursor??0)<0)throw problem(400,'Invalid sync batch');
   let records;try{records=input.records.map(validateRecord);}catch(e){throw problem(400,e.message);}
-  const uniquePhotos=[...new Set(records.filter(r=>r.type==='garment'&&r.photoHash).map(r=>r.photoHash))];
+  const uniquePhotos=[...new Set(records.filter(r=>r.photoHash).map(r=>r.photoHash))];
   for(const hash of uniquePhotos)if(!await env.PHOTOS.head(photoKey(wardrobe, hash)))throw problem(409,'Upload garment photos before syncing');
   if (records.length) {
     try {

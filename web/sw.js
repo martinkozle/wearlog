@@ -1,4 +1,4 @@
-const VERSION='build-6e72a2a39758';
+const VERSION='build-59e068c74b33';
 const CACHE='wearlog-shell-'+VERSION;
 const SHELL=['/','/style.css?v='+VERSION,'/app.js?v='+VERSION,'/updates.js?v='+VERSION,'/qr-decoder.js?v='+VERSION,'/qrcode.js?v='+VERSION,'/model.js?v='+VERSION,'/schema.js?v='+VERSION,'/manifest.webmanifest','/icon.svg','/icon.png'];
 function valid(response,path){

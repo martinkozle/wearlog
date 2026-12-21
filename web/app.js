@@ -1,7 +1,7 @@
-import qrcode from './qrcode.js?v=build-6e72a2a39758';
-import {createUpdater} from './updates.js?v=build-6e72a2a39758';
-import {project, sortGarments, activeRecords, deletedGarments} from './model.js?v=build-6e72a2a39758';
-import {validateRecord, photoHash, normalizeInviteCode} from './schema.js?v=build-6e72a2a39758';
+import qrcode from './qrcode.js?v=build-59e068c74b33';
+import {createUpdater} from './updates.js?v=build-59e068c74b33';
+import {project, sortGarments, activeRecords, deletedGarments, archivedGarments, wardrobeActivity} from './model.js?v=build-59e068c74b33';
+import {validateRecord, photoHash, normalizeInviteCode} from './schema.js?v=build-59e068c74b33';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateLabel = s => new Date(s).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -107,6 +107,82 @@ function renderStatus() {
  $('status').textContent=authRequired?(pending?`${pending} pending`:'Sign-in needed'):pendingSaves?'Saving…':busy?'Syncing…':syncError?(pending?`${pending} pending · saved locally`:'Offline'):pending?`${pending} pending`:'Saved';
  $('status').title=syncError||'Changes sync automatically';
 }
+function cardPositions(){
+ const positions=new Map();
+ if(!gridKey || !allowMotion() || !Element.prototype.animate)return positions;
+ for(const button of $('grid').querySelectorAll('[data-detail]')){
+  const card=button.closest('.card');
+  positions.set(button.dataset.detail,{rect:card.getBoundingClientRect(),ready:!!card.querySelector('.badge')});
+ }
+ return positions;
+}
+function moveCards(previous){
+ if(!previous.size)return;
+ const curve='cubic-bezier(.2,.78,.22,1)';
+ let changed=false;
+ const cards=[...$('grid').querySelectorAll('[data-detail]')].map(button=>{
+  const card=button.closest('.card');
+  return {card,rect:card.getBoundingClientRect(),old:previous.get(button.dataset.detail)};
+ });
+ for(const {card,rect,old} of cards){
+  const crossing=old && old.ready!==!!card.querySelector('.badge');
+  if(crossing)changed=true;
+  if(rect.bottom<0 || rect.top>innerHeight)continue;
+  const dx=old?old.rect.left-rect.left:0;
+  const dy=old?old.rect.top-rect.top:0;
+  if(!old || Math.abs(dy)>innerHeight){
+   card.animate([{opacity:0,transform:'translateY(12px) scale(.96)'},{opacity:1,transform:'none'}],{duration:240,easing:curve});
+  }else if(dx || dy || crossing){
+   const frames=[{transform:`translate(${dx}px,${dy}px)`,opacity:1}];
+   if(crossing)frames.push({transform:`translate(${dx*.55}px,${dy*.55}px) scale(.9)`,opacity:.65,offset:.45});
+   frames.push({transform:'none',opacity:1});
+   card.animate(frames,{duration:crossing?440:330,easing:curve});
+  }
+ }
+ if(changed)for(const count of $('grid').querySelectorAll('.rack span')){
+  count.animate([{transform:'scale(1)'},{transform:'scale(1.4)',offset:.45},{transform:'scale(1)'}],{duration:420});
+ }
+}
+
+// A temporary, non-interactive top-layer image can cross the dialog's clipping edge.
+let flight;
+function movePhoto(opening,duration=310){
+ flight?.();
+ if(!allowMotion() || !HTMLElement.prototype.showPopover || !Element.prototype.animate)return;
+ const detail=sheet.querySelector('.detail-photo');
+ if(!detail)return;
+ const id=detail.closest('[data-garment]').dataset.garment;
+ const thumb=$('grid').querySelector('[data-detail="'+id+'"] img');
+ if(!thumb || thumb.src!==detail.src)return;
+ const gridRect=thumb.getBoundingClientRect();
+ if(gridRect.top<0 || gridRect.bottom>innerHeight)return;
+ const photo=detail.getBoundingClientRect();
+ if(opening){
+  const transform=getComputedStyle(sheet).transform;
+  if(transform!=='none')photo.y-=new DOMMatrixReadOnly(transform).m42;
+ }
+ const from=opening?gridRect:photo, to=opening?photo:gridRect;
+ if(!from.width || !to.width)return;
+ const copy=thumb.cloneNode();
+ copy.popover='manual';
+ copy.className='flying-photo';
+ copy.alt='';
+ copy.setAttribute('aria-hidden','true');
+ Object.assign(copy.style,{left:from.x+'px',top:from.y+'px',width:from.width+'px',height:from.height+'px'});
+ document.body.append(copy);
+ try{copy.showPopover();}catch{copy.remove();return;}
+ detail.style.visibility='hidden';
+ const finish=()=>{
+  detail.style.visibility='';
+  copy.remove();
+  if(flight===finish)flight=null;
+ };
+ flight=finish;
+ const animation=copy.animate([{transform:'none'},{
+  transform:`translate(${to.x-from.x}px,${to.y-from.y}px) scale(${to.width/from.width})`
+ }],{duration,easing:'cubic-bezier(.22,.76,.21,1)',fill:'forwards'});
+ animation.onfinish=animation.oncancel=finish;
+}
 function render() {
  renderStatus();
  const active = profile?.wardrobes.find(wardrobe => wardrobe.id === activeId);
@@ -114,6 +190,7 @@ function render() {
  $('onboarding').hidden = !profile || Boolean(active);
  $('open-wardrobes').disabled = !profile || switching;
  $('first-wardrobe').disabled = switching;
+ $('activity').hidden=$('archived').hidden=!active;
  const list = $('wardrobe-list');
  const menuKey = JSON.stringify([profile?.wardrobes, activeId]);
  if (list.dataset.key !== menuKey) {
@@ -152,14 +229,16 @@ function render() {
  const sort = $('sort');
  sort.value = state.sort || 'oldest';
  const shown = sortGarments(garments.filter(g => !filter || g.group === filter), sort.value);
- const nextKey=JSON.stringify([today(),filter,shown.map(g=>[g.id,g.name,g.group,g.count,g.light,g.unknown,g.last,g.ready,g.stained,g.stainNote,g.note,Boolean(g.photo)])]);
+ const nextKey=JSON.stringify([today(),filter,shown.map(g=>[g.id,g.name,g.group,g.count,g.light,g.unknown,g.last,g.ready,g.stained,g.stainNote,g.note,g.photoHash,Boolean(g.photo)])]);
  if(gridKey===nextKey)return;
+ const previous=cardPositions();
  gridKey=nextKey;
  $('grid').innerHTML=shown.length?[false,true].map(ready=>{
   const items=shown.filter(g=>g.ready===ready);
   if(!items.length && ready)return '';
   return `<h2 class="rack">${ready?'Ready for wash':'Available'} <span>${items.length}</span></h2>`+items.map(card).join('');
  }).join(''):`<div class="empty">${shirtIcon}<h2>${filter?'No garments in this group':'No garments yet'}</h2><p>Add a photo, choose a wash group, and start counting wears.</p><button class="primary" id="empty-add">Add garment</button></div>`;
+ moveCards(previous);
  $('empty-add')?.addEventListener('click',addDialog);
  document.querySelectorAll('[data-notes]').forEach(b=>b.onclick=()=>detailDialog(b.dataset.notes));
  document.querySelectorAll('[data-care]').forEach(b=>b.onclick=async()=>{
@@ -202,7 +281,7 @@ async function api(path, {account = profile?.account, wardrobe, body} = {}) {
 async function hydrate(records, localRecords, headers) {
  const local = new Map(localRecords.map(record => [record.id, record]));
  for (const record of records) {
-  if (record.type !== 'garment' || !record.photoHash) continue;
+  if (!record.photoHash) continue;
   const existing = local.get(record.id);
   if (existing?.photo && existing.photoHash === record.photoHash) {
    record.photo = existing.photo;
@@ -260,7 +339,7 @@ async function syncWardrobe(account, id, key) {
   const records = [];
   for (const local of batch) {
    const entry = {...local};
-   if (entry.type === 'garment') {
+   if (entry.type === 'garment' || (entry.type === 'edit' && entry.photoHash)) {
     const bytes = entry.photo ? jpegBytes(entry.photo) : null;
     entry.photoHash ??= bytes ? await photoHash(bytes) : null;
     if (bytes) await checkedFetch('/api/photos/' + entry.photoHash, {
@@ -362,6 +441,7 @@ function settleSheet(close,offset=0,speed=0){
   $('form').inert=true;
  }
  const duration=close?Math.max(140,Math.min(300,remaining/(1.7+speed*.45))):245;
+ if(close)movePhoto(false,duration);
  const animation=sheet.animate(
   [{translate:'0 '+offset+'px'},{translate:'0 '+target+'px'}],
   {duration,easing:close?'cubic-bezier(.26,.45,.52,1)':'cubic-bezier(.2,.92,.26,1.12)',fill:'forwards'}
@@ -378,7 +458,7 @@ function dismissSheet(){
  resetMotion();
  if(parentView)parentView();
  else if(matchMedia('(max-width:600px)').matches)settleSheet(true);
- else sheet.close();
+ else {movePhoto(false,245);sheet.close();}
 }
 $('close').onclick=dismissSheet;
 $('sheet-back').onclick=dismissSheet;
@@ -433,6 +513,7 @@ window.visualViewport?.addEventListener('resize',fitSheet);
 window.visualViewport?.addEventListener('scroll',fitSheet);
 
 function dialog(title,content,buttons,onSubmit,back=null){
+ flight?.();
  resetMotion();
  const nested=sheet.open;
  const returning=nested && parentView && !back;
@@ -470,13 +551,17 @@ function dialog(title,content,buttons,onSubmit,back=null){
  }
 }
 const saveButton = text => `<button type="submit" class="primary">${text}</button>`;
-function addDialog(){
+function addDialog(){garmentForm(null);}
+function garmentForm(edit){
+ let cropChanged=false;
+ const title=edit?'Edit garment':'Add garment';
+ const submitLabel=edit?'Save changes':'Add garment';
  const key = scope;
  const groups=[...new Set(project(state.records).map(g=>g.group))].sort();
- const preferred=$('filter').value||state.lastGroup||groups[0];
+ const preferred=edit?.group||$('filter').value||state.lastGroup||groups[0];
  const selected=groups.indexOf(preferred);
  const options=groups.map((g,i)=>`<option value="${i}" ${i===selected?'selected':''}>${esc(g)}</option>`).join('');
- dialog('Add garment',`
+ dialog(title,`
   <div id="batch-progress" class="batch-progress" hidden><div><span id="batch-position"></span><span id="batch-added"></span></div><progress id="batch-meter" aria-label="Photos processed" value="0" max="1"></progress></div>
   <label for="photo" id="upload-area" class="upload-area">${shirtIcon}<span id="upload-label">Choose or paste a photo</span></label>
   <canvas class="crop" id="crop" width="640" height="640" aria-label="Drag to crop garment photo" hidden></canvas>
@@ -488,12 +573,28 @@ function addDialog(){
   <label id="new-group-label" ${groups.length?'hidden':''}>New group name<input id="group" maxlength="80" placeholder="e.g. Merino" ${groups.length?'':'required'} autocomplete="off"></label>
   <button type="button" id="add-name" class="quiet add-name" hidden>Add a name</button>
   <label id="name-label">Name <span class="optional">optional</span><input id="name" maxlength="120" autocomplete="off"></label>`,
-  '<button type="button" class="secondary" id="skip-photo" hidden>Skip photo</button>'+saveButton('Add garment'),async()=>{
-   if(loading||saving||!image)throw new Error('Choose or paste a photo first.');
+  '<button type="button" class="secondary" id="skip-photo" hidden>Skip photo</button>'+saveButton(submitLabel),async()=>{
+   if(loading||saving||(!image&&(!edit||cropChanged)))throw new Error('Choose or paste a photo first.');
    const group=$('group-select').value==='new'?$('group').value.trim():groups[Number($('group-select').value)];
    if(!group)throw new Error('Enter a wash group.');
    saving=true;refresh();
    try{
+    if(edit){
+     const current=project(state.records).find(g=>g.id===edit.id);
+     if(!current)throw new Error('This garment is no longer available.');
+     const patch={};
+     const name=$('name').value.trim();
+     if(name!==edit.name)patch.name=name;
+     if(group!==edit.group)patch.group=group;
+     if(cropChanged){
+      patch.photo=canvas.toDataURL('image/jpeg',0.82);
+      patch.photoHash=await photoHash(jpegBytes(patch.photo));
+     }
+     if(Object.keys(patch).some(field=>current[field]!==edit[field]))throw new Error('This garment changed. Reopen it to review.');
+     if(Object.keys(patch).length)await add([record('edit',{garmentId:edit.id,...patch})],key);
+     if(alive && key===scope)returnToDetails('Garment saved');
+     return;
+    }
     const photo=canvas.toDataURL('image/jpeg',0.82);
     await add([record('garment',{name:$('name').value.trim(),group,photo,photoHash:await photoHash(jpegBytes(photo))})], key);
     if (!alive || key !== scope) return;
@@ -506,18 +607,18 @@ function addDialog(){
     $('new-group-label').hidden=true;$('group').required=false;
     await advance();
    }finally{saving=false;if(alive)refresh();}
-  });
+  },edit?()=>returnToDetails():null);
  let image=null,scale=1,x=0,y=0,dragging=null,files=[],position=0,added=0,loading=false,saving=false,version=0,alive=true,nameVisible=false;
  const canvas=$('crop'),ctx=canvas.getContext('2d'),submit=$('form').querySelector('[type=submit]');
  function refresh(){
   const batch=files.length>1;
-  $('dialog-title').textContent=batch?'Add garments':'Add garment';
+  $('dialog-title').textContent=batch?'Add garments':title;
   $('batch-progress').hidden=!batch;
   $('batch-position').textContent=`Photo ${position+1} of ${files.length}`;
   $('batch-added').textContent=`${added} added`;
   $('batch-meter').max=files.length||1;$('batch-meter').value=position;
-  submit.textContent=batch?(position<files.length-1?'Save & next':'Save last'):'Add garment';
-  submit.dataset.unavailable=String(loading||saving||!image);submit.disabled=loading||saving||!image;
+  submit.textContent=batch?(position<files.length-1?'Save & next':'Save last'):submitLabel;
+  submit.dataset.unavailable=String(loading||saving||(!image&&(!edit||cropChanged)));submit.disabled=submit.dataset.unavailable==='true';
   $('skip-photo').hidden=!batch;$('skip-photo').disabled=loading||saving;
   $('choose-photo').textContent=image?(batch?'Replace photo':'Change photo'):'Choose photos';
   const picker = batch ? 'replacement-photo' : 'photo';
@@ -555,7 +656,8 @@ function addDialog(){
  async function acceptPhotos(list){
   if(saving||loading||!alive)return;
   const incoming=Array.from(list);if(!incoming.length)return;
-  files=incoming;position=0;added=0;nameVisible=false;
+  if(edit)cropChanged=true;
+  files=edit?incoming.slice(0,1):incoming;position=0;added=0;nameVisible=false;
   await loadPhoto(files[0]);
  }
  async function replacePhoto(file){
@@ -571,10 +673,21 @@ function addDialog(){
  $('dialog').onpaste=e=>{const item=[...e.clipboardData.items].find(item=>item.type.startsWith('image/'));if(item){e.preventDefault();void replacePhoto(item.getAsFile());}};
  $('paste-photo').hidden=!navigator.clipboard?.read;
  $('paste-photo').onclick=async()=>{try{const items=await navigator.clipboard.read();for(const item of items){const type=item.types.find(t=>t.startsWith('image/'));if(type){await replacePhoto(await item.getType(type));return;}}if(alive)$('form-error').textContent='Copy an image first, then paste it here.';}catch{if(alive)$('form-error').textContent='Allow clipboard access, paste directly, or choose a photo.';}};
- hasDraft=()=>!!image||files.length>0||!!$('name').value||!!$('group').value;
+ hasDraft=()=>edit?(cropChanged||$('name').value!==edit.name||$('group-select').value!==String(selected)):
+  !!image||files.length>0||!!$('name').value||!!$('group').value;
+ function returnToDetails(message){
+  if(saving&&!message)return;
+  alive=false;version++;image?.close();$('close').disabled=false;
+  detailDialog(edit.id,message);
+ }
  $('dialog').onclose=()=>{alive=false;version++;image?.close();files=[];$('close').disabled=false;};
- $('zoom').oninput=()=>{if(!image)return;const old=scale,newScale=Math.max(640/image.width,640/image.height)*Number($('zoom').value);x=320-(320-x)*newScale/old;y=320-(320-y)*newScale/old;draw();};
- canvas.onpointerdown=e=>{dragging={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);};canvas.onpointermove=e=>{if(!dragging||loading||saving)return;const factor=640/canvas.getBoundingClientRect().width;x+=(e.clientX-dragging.x)*factor;y+=(e.clientY-dragging.y)*factor;dragging={x:e.clientX,y:e.clientY};draw();};canvas.onpointerup=canvas.onpointercancel=()=>dragging=null;
+ $('zoom').oninput=()=>{if(!image)return;cropChanged=true;const old=scale,newScale=Math.max(640/image.width,640/image.height)*Number($('zoom').value);x=320-(320-x)*newScale/old;y=320-(320-y)*newScale/old;draw();};
+ canvas.onpointerdown=e=>{dragging={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);};canvas.onpointermove=e=>{if(!dragging||loading||saving)return;cropChanged=true;const factor=640/canvas.getBoundingClientRect().width;x+=(e.clientX-dragging.x)*factor;y+=(e.clientY-dragging.y)*factor;dragging={x:e.clientX,y:e.clientY};draw();};canvas.onpointerup=canvas.onpointercancel=()=>dragging=null;
+ if(edit){
+  $('photo').multiple=false;
+  $('name').value=edit.name;
+  if(edit.photo)void loadPhoto(new Blob([jpegBytes(edit.photo)],{type:'image/jpeg'}));
+ }
  refresh();
 }
 function counts(g) {
@@ -632,6 +745,10 @@ function row(id,symbol,title,subtitle,end='arrow'){
  <span>${title}<small>${esc(subtitle)}</small></span>${icon(end)}</button>`;
 }
 function entryLabel(r){
+ if(r.type==='garment')return 'Garment added';
+ if(r.type==='delete')return 'Garment deleted';
+ if(r.type==='archive')return 'Garment archived';
+ if(r.type==='edit')return 'Edited '+[r.name!==undefined?'name':'',r.group!==undefined?'wash group':'',r.photoHash?'photo':''].filter(Boolean).join(', ');
  if(r.type==='unknown')return 'Wear count unknown';
  if(r.type==='wash')return 'Washed';
  if(r.type==='note')return r.text?'Garment note · '+esc(r.text):'Garment note cleared';
@@ -681,18 +798,20 @@ function editEntry(g,kind){
  if($('clear-stain'))$('clear-stain').onclick=()=>save(true).catch(e=>$('form-error').textContent=e.message);
 }
 function detailDialog(id,message=''){
+ const opening=!sheet.open;
  const g=project(state.records).find(x=>x.id===id);
  if(!g){$('dialog').close();return;}
  const active=activeRecords(state.records);
  const events=new Set(g.history.map(r=>r.id));
- const history=active.filter(r=>events.has(r.id)||(r.type==='note'&&r.garmentId===id)||
+ const history=active.filter(r=>events.has(r.id)||(['note','edit'].includes(r.type)&&r.garmentId===id)||
   (r.type==='wash'&&r.wearIds.some(i=>events.has(i)))).sort((a,b)=>b.recordedAt.localeCompare(a.recordedAt));
  const items=history.map(r=>`<li><span>${entryLabel(r)}<small>${esc(r.actor?.name||'Before sharing')} · ${esc(dateLabel(r.recordedAt))}</small></span>
  <button type="button" class="quiet" data-undo="${r.id}">Undo</button></li>`).join('');
- dialog(g.name||g.group,`<div class="detail-summary">
+ dialog(g.name||g.group,`<div class="detail-summary" data-garment="${id}">
  ${g.photo?`<img class="detail-photo" src="${esc(g.photo)}" alt="">`:''}
  <div><small>${esc(g.group)} · ${g.ready?'Ready for wash':'Available'}</small>
- <div class="count">${counts(g)}</div><small>${esc(lastWorn(g))}</small></div></div>
+ <div class="count">${counts(g)}</div><small>${esc(lastWorn(g))}</small></div>
+ <button type="button" id="edit-garment" class="quiet" aria-label="Edit garment">${icon('edit')} Edit</button></div>
  ${message?`<p role="status" class="success">${icon('check')} ${message}</p>`:''}
  <div class="actions-list">
  ${row('edit-note','note','Garment note',g.note||'Keep a note between washes','edit')}
@@ -703,9 +822,19 @@ function detailDialog(id,message=''){
  ${g.unknown||g.wears.length||g.ready?row('single-wash','wash','Record a wash','Just this garment'):''}
  </div>
  <details id="timeline"><summary>History · ${history.length}</summary><ul class="history">${items||'<li>No entries yet</li>'}</ul></details>
- <details class="manage"><summary>Manage garment</summary><button type="button" id="delete-garment" class="quiet">${icon('trash')} Delete garment</button></details>`,
+ <details class="manage"><summary>Manage garment</summary><button type="button" class="quiet" id="archive-garment">Archive garment</button><button type="button" id="delete-garment" class="quiet">${icon('trash')} Delete garment</button></details>`,
  '',null);
  $('dialog-content').scrollTop=0;
+ if(opening)movePhoto(true);
+ $('edit-garment').onclick=()=>garmentForm(g);
+ $('archive-garment').onclick=async()=>{
+  try{
+   const r=record('archive',{garmentId:g.id});
+   await add([r]);
+   sheet.close();
+   notify('Garment archived',[r.id]);
+  }catch(e){$('form-error').textContent=e.message;}
+ };
  $('edit-note').onclick=()=>editEntry(g,'note');
  $('edit-stain').onclick=()=>editEntry(g,'stain');
  $('past').onclick=()=>editEntry(g,'past');
@@ -733,6 +862,67 @@ function detailDialog(id,message=''){
     notify('Garment deleted',[deletion.id]);
    },()=>detailDialog(id));
  };
+}
+function thumbnail(g){
+ return g.photo?`<img width="44" height="44" alt="" src="${esc(g.photo)}">`:'';
+}
+function archiveDialog(){
+ const items=archivedGarments(state.records);
+ dialog('Archived garments',`<p class="hint">These pieces keep their notes and wear history until you bring them back.</p>
+ <ul class="history activity">${items.map(g=>`<li>${thumbnail(g)}<span>${esc(g.name||g.group)}</span>
+ <button type="button" class="quiet" data-unarchive="${g.id}">Restore</button></li>`).join('')||'<li>No archived garments</li>'}</ul>`,'',null);
+ document.querySelectorAll('[data-unarchive]').forEach(b=>b.onclick=async()=>{
+  b.disabled=true;
+  try{
+   await add([record('undo',{eventIds:items.find(g=>g.id===b.dataset.unarchive).archiveIds})]);
+   if(b.isConnected)archiveDialog();
+  }catch(e){b.disabled=false;$('form-error').textContent=e.message;}
+ });
+}
+function activityDialog(limit=30,scroll=0,message=''){
+ const rows=wardrobeActivity(state.records);
+ const hidden=new Set(activeRecords(state.records).filter(r=>r.type==='delete'||r.type==='archive').map(r=>r.garmentId));
+ const labels=items=>items.map(g=>g.name||g.group).join(', ');
+ const html=rows.slice(0,limit).map(({event:r,items})=>{
+  const first=items[0], multi=items.length>1;
+  const undoable=r.type!=='garment'||!hidden.has(first.id);
+  const when=new Date(r.recordedAt).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
+  return `<li>${thumbnail(first)}<span>
+    <strong>${multi?'Wash · '+items.length+' garments':esc(labels(items))}</strong>
+    ${multi?esc(labels(items)):entryLabel(r)}
+    <small>${esc(r.actor?.name||'Before sharing')} · ${esc(when)}</small></span>
+    ${undoable?`<button type="button" class="quiet" data-reverse="${r.id}">${['delete','archive'].includes(r.type)?'Restore':'Undo'}</button>`:''}
+   </li>`;
+ }).join('');
+ const wardrobe=profile.wardrobes.find(w=>w.id===activeId);
+ dialog('Activity',`<p class="hint">${esc(wardrobe.name)} · All wash groups</p>
+  ${message?`<p class="success" role="status">${icon('check')} ${message}</p>`:''}
+  <ul class="history activity">${html||'<li>No activity yet</li>'}</ul>
+  ${rows.length>limit?'<button type="button" id="earlier" class="secondary">Show earlier activity</button>':''}`,'',null);
+ const content=$('dialog-content');
+ content.scrollTop=scroll;
+ if($('earlier'))$('earlier').onclick=()=>activityDialog(limit+30,content.scrollTop);
+ content.querySelectorAll('[data-reverse]').forEach(b=>b.onclick=async()=>{
+  const {event:r,items}=rows.find(row=>row.event.id===b.dataset.reverse);
+  const position=content.scrollTop;
+  const goBack=()=>activityDialog(limit,position);
+  const adding=r.type==='garment';
+  async function undo(){
+   const view=content.firstElementChild;
+   const action=adding?record('delete',{garmentId:r.id}):record('undo',{eventIds:[r.id]});
+   await add([action]);
+   if(sheet.open && view?.isConnected)activityDialog(limit,position,'Activity updated');
+  }
+  const title=adding?'Remove garment?':items.length>1?'Undo entire wash?':'Activity';
+  if(adding||items.length>1){
+   const explanation=adding?'This hides the garment for everyone. You can restore it in Settings.':'This restores the wear counts and wash flags for every piece in the load.';
+   dialog(title,`<p>${explanation}</p><ul class="history activity">${items.map(g=>`<li>${thumbnail(g)}<span>${esc(g.name||g.group)}</span></li>`).join('')}</ul>`,
+    saveButton(adding?'Remove garment':'Undo wash'),undo,goBack);
+  }else{
+   b.disabled=true;
+   try{await undo();}catch(e){b.disabled=false;$('form-error').textContent=e.message;}
+  }
+ });
 }
 function recycleDialog(){
  const removed=deletedGarments(state.records);
@@ -876,7 +1066,7 @@ function settingsDialog(){const key = scope;dialog('Settings',`${key?row('remind
  $('export').disabled = $('import').disabled = !key;
  $('update-app').onclick=()=>void updateApp($('update-app'),$('update-status'));
  $('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({version:1,records:state.records})],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=`wearlog-${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
- $('import').onchange=async()=>{try{const data=JSON.parse(await $('import').files[0].text());if(data.version!==1||!Array.isArray(data.records))throw new Error('Not a Wearlog backup');for(const r of data.records){if(r.type==='garment'){if(r.photo&&(!r.photo.startsWith('data:image/jpeg;base64,')||r.photo.length>800000))throw new Error('Invalid backup photo');r.photoHash=r.photo?await photoHash(jpegBytes(r.photo)):null;}validateRecord(r);}await mutate(s=>{const known=new Set(s.records.map(r=>r.id));const extra=data.records.filter(r=>!known.has(r.id)).map(({actor, ...record})=>record);s.records.push(...extra);s.outbox.push(...extra);}, key);if(key===scope && $('dialog').open && $('import')){$('dialog').close();notify('Backup merged');}void sync();}catch(e){$('form-error').textContent=e.message;}};
+ $('import').onchange=async()=>{try{const data=JSON.parse(await $('import').files[0].text());if(data.version!==1||!Array.isArray(data.records))throw new Error('Not a Wearlog backup');for(const r of data.records){if(r.type==='garment'||(r.type==='edit'&&(r.photo||r.photoHash))){if(r.type==='edit'&&!r.photo)throw new Error('Missing edited photo');if(r.photo&&(!r.photo.startsWith('data:image/jpeg;base64,')||r.photo.length>800000))throw new Error('Invalid backup photo');r.photoHash=r.photo?await photoHash(jpegBytes(r.photo)):null;}validateRecord(r);}await mutate(s=>{const known=new Set(s.records.map(r=>r.id));const extra=data.records.filter(r=>!known.has(r.id)).map(({actor, ...record})=>record);s.records.push(...extra);s.outbox.push(...extra);}, key);if(key===scope && $('dialog').open && $('import')){$('dialog').close();notify('Backup merged');}void sync();}catch(e){$('form-error').textContent=e.message;}};
 }
 function createWardrobe() {
  const suggestion = !activeId && profile?.name ? `${profile.name}’s Wardrobe` : '';
@@ -985,7 +1175,7 @@ function enterInvite() {
     return;
    }
    stream = camera;
-   const {default: decode} = await import('./qr-decoder.js?v=build-6e72a2a39758');
+   const {default: decode} = await import('./qr-decoder.js?v=build-59e068c74b33');
    if (generation !== session) return;
    video.srcObject = stream;
    video.hidden = false;
@@ -1207,7 +1397,7 @@ drawer.onclick=e=>{
  const box=drawer.getBoundingClientRect();
  if(e.clientX<box.left || e.clientX>box.right || e.clientY<box.top || e.clientY>box.bottom)closeDrawer();
 };
-for(const [id,action] of [['create-wardrobe',createWardrobe],['enter-invite',enterInvite]]){
+for(const [id,action] of [['activity',()=>activityDialog()],['archived',archiveDialog],['create-wardrobe',createWardrobe],['enter-invite',enterInvite]]){
  $(id).onclick=()=>closeDrawer(action);
 }
 $('first-wardrobe').onclick=createWardrobe;
