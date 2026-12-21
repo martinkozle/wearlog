@@ -86,15 +86,38 @@ textarea{display:block;width:100%;min-height:85px;font-weight:400;line-height:1.
 .pair{display:grid;grid-template-columns:1.5fr 1fr;gap:12px}
 .pair label{margin:0}
 .success{font-size:14px;color:var(--green);font-weight:600}
-#dialog-actions{padding-bottom:calc(14px + env(safe-area-inset-bottom))}
+#dialog{overflow:hidden}
+#dialog .dialog-head{touch-action:none;user-select:none;gap:10px}
+#sheet-back{display:flex;align-items:center;gap:2px;padding:6px 8px 6px 0;font-size:15px}
+#sheet-back:not([hidden])+#dialog-title{flex:1;text-align:right}
+#dialog-content{min-width:0;min-height:0;overflow-x:hidden}
+#known-fields{padding:0;border:0;margin:16px 0 0;min-inline-size:0;max-width:100%}
+#known-fields input,#known-fields select,#known-fields label{box-sizing:border-box;min-width:0;max-width:100%}
+#known-fields #worn-on{appearance:none;-webkit-appearance:none;display:block;inline-size:100%;min-inline-size:0;max-inline-size:100%;text-align:left}
+#worn-on::-webkit-date-and-time-value{text-align:left;min-width:0}
+.pair{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+form label.check-line{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;color:var(--green)}
+.count .unknown{font-size:14px;font-weight:600;color:#84511c;white-space:normal}
+#dialog-actions button{min-width:0;padding-inline:9px}
+
 .celebration{pointer-events:none;position:fixed;inset:0;z-index:100;overflow:hidden}
 .celebration span{position:absolute;border-radius:50%}
 .celebration .bubble{background:radial-gradient(circle at 28% 25%,white 5%,#a8efec50 15%,#84bbde33 64%,#a7e6ce88);border:1px solid #75c5d1aa;box-shadow:inset -3px -3px 5px #fff9}
 .celebration .reward{font-size:16px;font-weight:700;white-space:nowrap;background:#224f40;color:white;padding:9px 15px;border-radius:24px;box-shadow:0 6px 24px #153d3038}
 @media(max-width:600px){
- #dialog{width:100%;margin:auto auto 0;border-radius:22px 22px 0 0;border-bottom:none;max-height:94dvh}
- #dialog #form{max-height:94dvh}
- #dialog .dialog-head{padding:10px 16px}
+ #dialog{
+  --gap:max(12px,env(safe-area-inset-bottom));
+  --limit:calc(var(--visible-height,100dvh) - var(--gap) - max(16px,env(safe-area-inset-top)));
+  width:calc(100% - 24px);max-width:460px;max-height:var(--limit);
+  margin:auto auto calc(var(--keyboard,0px) + var(--gap));border-radius:22px;
+ }
+ #dialog #form{max-height:calc(var(--limit) - 2px)}
+ #dialog .dialog-head{position:relative;padding:17px 16px 6px}
+ #dialog .dialog-head::before{content:"";position:absolute;left:50%;top:9px;transform:translateX(-50%);width:42px;height:5px;border-radius:5px;background:#c4cec9}
+ #dialog-title{font-size:18px;max-height:3.6em;overflow:auto}
+ #dialog-content{padding:15px}
+ #dialog-actions{padding:12px 15px}
+ #wardrobe-menu{height:calc(100dvh - 24px);margin:12px 0 12px 10px;border-radius:18px}
  #dialog-title{overflow-wrap:anywhere}
 }
 @media(prefers-reduced-motion:no-preference){
@@ -104,6 +127,10 @@ textarea{display:block;width:100%;min-height:85px;font-weight:400;line-height:1.
  .quick button:active,.mark:active{transform:scale(.93)}
 }
 @keyframes slideUp{from{opacity:.3;transform:translateY(45px)}}
+@media(max-width:600px) and (prefers-reduced-motion:no-preference){
+ #dialog[open]{animation:floatIn .3s cubic-bezier(.18,.8,.3,1)}
+}
+@keyframes floatIn{from{transform:translateY(calc(100% + var(--gap)))}}
 @keyframes appear{from{opacity:0;translate:0 8px}}
 .manage summary{cursor:pointer;color:var(--muted);font-size:13px;padding:14px}
 #recycle{margin-bottom:20px}

@@ -59,3 +59,23 @@ test('undo deletion restores the garment and note undo reveals the previous note
  assert.equal(restored.note,'Hem');
  assert.equal(restored.count,1);
 });
+
+test('unknown totals preserve individual wears and a wash resets date and uncertainty',()=>{
+ const mark=validateRecord({type:'unknown',garmentId:'g',id:'trip',recordedAt:'2026-12-21T13:00:00Z'});
+ const known={...wear('known'),wornOn:'2026-12-18'};
+ const trip=[garment,known,mark];
+ const [before]=project(trip);
+ assert.equal(before.count,1);
+ assert.equal(before.unknown,true);
+ assert.equal(project([garment,mark])[0].count,0);
+ const wash={type:'wash',id:'wash',wearIds:before.current.map(r=>r.id)};
+ const [fresh]=project([...trip,wash]);
+ assert.equal(fresh.unknown,false);
+ assert.equal(fresh.last,undefined);
+ assert.equal(fresh.count,0);
+ const [undo]=project([...trip,wash,{type:'undo',eventIds:['wash']}]);
+ assert.equal(undo.unknown,true);
+ assert.equal(undo.last,known.wornOn);
+ assert.equal(project([...trip,{type:'undo',eventIds:['trip']}])[0].unknown,false);
+ assert.throws(()=>validateRecord({...mark,garmentId:null}));
+});

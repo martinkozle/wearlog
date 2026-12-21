@@ -78,6 +78,7 @@ with sync_playwright() as p:
     fresh=context.new_page();fresh.goto(URL)
     expect(version(fresh)).to_have_attribute('content',NEXT)
     expect(fresh.locator('.count')).to_contain_text('2 wears',timeout=15000);fresh.close()
+    page.once('dialog',lambda d:d.accept())
     page.locator('#close').click();page.locator('#settings').click();page.locator('#update-app').click()
     expect(version(page)).to_have_attribute('content',NEXT,timeout=30000)
     assert len(snapshot(page)['outbox'])==2

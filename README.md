@@ -25,8 +25,10 @@ Under **Manage** next to a wardrobe, any member can share a single-use invite by
 
 - **Add a garment:** choose or paste a photo, drag and zoom to crop it, and select an existing wash group or create one. Names are optional.
 - **Add several:** select multiple gallery photos, choose a group, and crop each with **Save & next**. Skip unwanted photos or stop whenever you like; saved garments are kept.
-- **Log a wear:** tap **+1 Wear** for regular use or **+1 Light** for a short outing. Counts stay separate. Least and most worn sorting use half weight for light wears. The last-worn label uses the latest known wear date.
+- **Log a wear:** tap **+1 Wear** for regular use or **+1 Light** for a short outing. Counts stay separate. Least and most worn sorting use half weight for light wears. The last-worn label uses the latest known wear date since washing. Washed garments show Fresh.
 - **Catch up:** open a garment to add several past wears, with an optional date.
+- **Forgot the count?** Open the photo, select **Add past wears**, then **I don’t know how many wears**. Optionally choose **Also mark for wash**. The total shows as unknown until washing or undo. Known entries stay in History. Both wear-count sorts put unknown totals last within each section.
+- **Navigate on mobile:** drag down on the handle or tap outside to go back one level. Back returns to the parent screen. The × closes the main sheet.
 - **Check history:** open **History** to undo a wear, status change, note edit or wash. Undoing a shared load affects every item in it. Find deleted pieces in **Settings → Deleted garments**.
 - **Mark for wash:** move a garment to Ready for wash even if you missed every wear. **Make available** returns it to rotation without adding a wear and clears any stain flag and stain note.
 - **Keep notes:** tap a garment photo to add a lasting garment note, such as a small hole. Use the separate stain editor to flag a garment for pretreatment and optionally describe the stain. Notes are shared with wardrobe members. Clearing a note removes it from view. Previous entries remain in the event log and backups.

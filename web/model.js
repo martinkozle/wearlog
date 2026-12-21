@@ -17,7 +17,7 @@ export function project(records) {
   const washed = new Set(active.filter(r => r.type === 'wash').flatMap(r => r.wearIds));
   return active.filter(r => r.type === 'garment' && !deleted.has(r.id)).map(g => {
     const entries = active.filter(r => r.garmentId === g.id);
-    const history = entries.filter(r => r.type === 'wear' || r.type === 'care');
+    const history = entries.filter(r => r.type === 'wear' || r.type === 'care' || r.type === 'unknown');
     const current = history.filter(r => !washed.has(r.id));
     const wears = current.filter(r => r.type === 'wear');
     const latest = list => list.sort((a,b) => Date.parse(b.recordedAt) - Date.parse(a.recordedAt) || b.id.localeCompare(a.id))[0];
@@ -25,8 +25,9 @@ export function project(records) {
     const note = latest(entries.filter(r => r.type === 'note'))?.text || '';
     const count = wears.reduce((n,r) => n + (r.light ? 0 : r.quantity), 0);
     const light = wears.reduce((n,r) => n + (r.light ? r.quantity : 0), 0);
-    const last = history.map(r => r.wornOn).filter(Boolean).sort().at(-1);
-    return {...g, wears, history, current, note, count, light, last,
+    const unknown = current.some(r => r.type === 'unknown');
+    const last = wears.map(r => r.wornOn).filter(Boolean).sort().at(-1);
+    return {...g, wears, history, current, note, count, light, last, unknown,
       ready: !!care?.ready, stained: !!care?.stained, stainNote: care?.stainNote || ''};
   });
 }
@@ -50,6 +51,7 @@ export function sortGarments(garments, order) {
     most: (a, b) => weight(b) - weight(a),
     name: namedFirst
   };
+  const byCount = order === 'most' || order === 'least';
   const primary = Object.hasOwn(compare, order) ? compare[order] : oldest;
-  return [...garments].sort((a, b) => primary(a, b) || oldest(a, b) || a.id.localeCompare(b.id));
+  return [...garments].sort((a, b) => (byCount && (Number(!!a.unknown) - Number(!!b.unknown))) || primary(a, b) || oldest(a, b) || a.id.localeCompare(b.id));
 }

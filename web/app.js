@@ -1,7 +1,7 @@
-import qrcode from './qrcode.js?v=build-0660326e6144';
-import {createUpdater} from './updates.js?v=build-0660326e6144';
-import {project, sortGarments, activeRecords, deletedGarments} from './model.js?v=build-0660326e6144';
-import {validateRecord, photoHash, normalizeInviteCode} from './schema.js?v=build-0660326e6144';
+import qrcode from './qrcode.js?v=build-0d03ce0c916a';
+import {createUpdater} from './updates.js?v=build-0d03ce0c916a';
+import {project, sortGarments, activeRecords, deletedGarments} from './model.js?v=build-0d03ce0c916a';
+import {validateRecord, photoHash, normalizeInviteCode} from './schema.js?v=build-0d03ce0c916a';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateLabel = s => new Date(s).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -150,12 +150,12 @@ function render() {
  const nextGroups=JSON.stringify(groups);
  if(groupsKey!==nextGroups){$('filter').innerHTML='<option value="">All groups</option>'+groups.map(g=>`<option>${esc(g)}</option>`).join('');$('filter').value=groups.includes(filter)?filter:'';groupsKey=nextGroups;}
  filter=$('filter').value;
- const worn=garments.filter(g=>g.wears.length>0).length;
+ const worn=garments.filter(g=>g.unknown||g.wears.length>0).length;
  $('total').textContent=garments.length?`${garments.length} ${garments.length===1?'garment':'garments'} · ${worn} worn`:'Add your clothes to get started';
  const sort = $('sort');
  sort.value = state.sort || 'oldest';
  const shown = sortGarments(garments.filter(g => !filter || g.group === filter), sort.value);
- const nextKey=JSON.stringify([today(),filter,shown.map(g=>[g.id,g.name,g.group,g.count,g.light,g.last,g.ready,g.stained,g.stainNote,g.note,Boolean(g.photo)])]);
+ const nextKey=JSON.stringify([today(),filter,shown.map(g=>[g.id,g.name,g.group,g.count,g.light,g.unknown,g.last,g.ready,g.stained,g.stainNote,g.note,Boolean(g.photo)])]);
  if(gridKey===nextKey)return;
  gridKey=nextKey;
  $('grid').innerHTML=shown.length?[false,true].map(ready=>{
@@ -334,7 +334,95 @@ function sync() {
  })();
  return syncTask;
 }
-function dialog(title,content,buttons,onSubmit){$('dialog').onpaste=null;$('dialog').onclose=null;$('dialog').oncancel=null;$('dialog-title').textContent=title;$('dialog-content').innerHTML=content;$('dialog-actions').innerHTML=buttons;$('form-error').textContent='';$('form').onsubmit=async e=>{e.preventDefault();const submit=$('form').querySelector('[type=submit]');if(submit)submit.disabled=true;try{await onSubmit();}catch(err){$('form-error').textContent=err.message;}finally{if(submit)submit.disabled=submit.dataset.unavailable==='true';}};$('dialog-content').scrollTop=0;if(!$('dialog').open)$('dialog').showModal();else $('close').focus({preventScroll:true});}
+const sheet=$('dialog');
+let parentView=null, hasDraft=null, submitting=false;
+const allowMotion=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
+function dismissSheet(){
+ if(!sheet.open || submitting || $('close').disabled)return;
+ if(hasDraft?.() && !confirm('Discard your unsaved changes?'))return;
+ if(parentView)parentView();
+ else sheet.close();
+}
+$('close').onclick=dismissSheet;
+$('sheet-back').onclick=dismissSheet;
+sheet.addEventListener('cancel',e=>{e.preventDefault();dismissSheet();});
+function outsideSheet(e){
+ const box=sheet.getBoundingClientRect();
+ return e.target===sheet && (e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom);
+}
+let beganOutside=false;
+sheet.addEventListener('pointerdown',e=>{beganOutside=outsideSheet(e);});
+sheet.addEventListener('click',e=>{
+ if(beganOutside && outsideSheet(e))dismissSheet();
+ beganOutside=false;
+});
+// Only the header can start a drag. Scrolling, cropping and text selection stay native.
+const header=sheet.querySelector('.dialog-head');
+let drag=null;
+header.addEventListener('pointerdown',e=>{
+ if(!e.isPrimary||e.button!==0||e.target.closest('button')||submitting)return;
+ drag={id:e.pointerId,y:e.clientY};
+ header.setPointerCapture(e.pointerId);
+});
+header.addEventListener('pointermove',e=>{
+ if(drag?.id!==e.pointerId)return;
+ if(allowMotion())sheet.style.translate='0 '+Math.max(0,e.clientY-drag.y)+'px';
+});
+function endDrag(e){
+ if(drag?.id!==e.pointerId)return;
+ const delta=e.clientY-drag.y;
+ drag=null;
+ sheet.style.translate='';
+ if(e.type==='pointerup' && delta>66)dismissSheet();
+}
+header.addEventListener('pointerup',endDrag);
+header.addEventListener('pointercancel',endDrag);
+header.addEventListener('lostpointercapture',endDrag);
+function fitSheet(){
+ const view=window.visualViewport;
+ if(!view || view.scale!==1)return;
+ sheet.style.setProperty('--visible-height',view.height+'px');
+ sheet.style.setProperty('--keyboard',Math.max(0,innerHeight-view.height-view.offsetTop)+'px');
+}
+window.visualViewport?.addEventListener('resize',fitSheet);
+window.visualViewport?.addEventListener('scroll',fitSheet);
+
+function dialog(title,content,buttons,onSubmit,back=null){
+ const nested=sheet.open;
+ const returning=nested && parentView && !back;
+ parentView=back;
+ hasDraft=null;
+ sheet.onpaste=null;
+ sheet.onclose=null;
+ $('sheet-back').hidden=!back;
+ $('close').hidden=!!back;
+ $('dialog-title').textContent=title;
+ $('dialog-content').innerHTML=content;
+ $('dialog-actions').innerHTML=buttons;
+ $('form-error').textContent='';
+ $('form').onsubmit=async e=>{
+  e.preventDefault();
+  if(submitting||!onSubmit)return;
+  submitting=true;
+  const submit=$('form').querySelector('[type=submit]');
+  if(submit)submit.disabled=true;
+  try{await onSubmit();}
+  catch(err){$('form-error').textContent=err.message;}
+  finally{
+   submitting=false;
+   if(submit)submit.disabled=submit.dataset.unavailable==='true';
+  }
+ };
+ $('dialog-content').scrollTop=0;
+ fitSheet();
+ if(!nested)sheet.showModal();
+ else{
+  $(back?'sheet-back':'close').focus({preventScroll:true});
+  if(allowMotion()&&(returning||back)){
+   $('dialog-content').animate([{transform:`translateX(${returning?-100:100}%)`,opacity:.3},{transform:'translateX(0)',opacity:1}],{duration:220,easing:'cubic-bezier(.2,.8,.25,1)'});
+  }
+ }
+}
 const saveButton = text => `<button type="submit" class="primary">${text}</button>`;
 function addDialog(){
  const key = scope;
@@ -437,18 +525,20 @@ function addDialog(){
  $('dialog').onpaste=e=>{const item=[...e.clipboardData.items].find(item=>item.type.startsWith('image/'));if(item){e.preventDefault();void replacePhoto(item.getAsFile());}};
  $('paste-photo').hidden=!navigator.clipboard?.read;
  $('paste-photo').onclick=async()=>{try{const items=await navigator.clipboard.read();for(const item of items){const type=item.types.find(t=>t.startsWith('image/'));if(type){await replacePhoto(await item.getType(type));return;}}if(alive)$('form-error').textContent='Copy an image first, then paste it here.';}catch{if(alive)$('form-error').textContent='Allow clipboard access, paste directly, or choose a photo.';}};
- $('dialog').oncancel=e=>{if(saving)e.preventDefault();};
+ hasDraft=()=>!!image||files.length>0||!!$('name').value||!!$('group').value;
  $('dialog').onclose=()=>{alive=false;version++;image?.close();files=[];$('close').disabled=false;};
  $('zoom').oninput=()=>{if(!image)return;const old=scale,newScale=Math.max(640/image.width,640/image.height)*Number($('zoom').value);x=320-(320-x)*newScale/old;y=320-(320-y)*newScale/old;draw();};
  canvas.onpointerdown=e=>{dragging={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);};canvas.onpointermove=e=>{if(!dragging||loading||saving)return;const factor=640/canvas.getBoundingClientRect().width;x+=(e.clientX-dragging.x)*factor;y+=(e.clientY-dragging.y)*factor;dragging={x:e.clientX,y:e.clientY};draw();};canvas.onpointerup=canvas.onpointercancel=()=>dragging=null;
  refresh();
 }
 function counts(g) {
+ if(g.unknown)return '<small class="unknown">Unknown wears</small>';
  return `${g.count} <small>${g.count===1?'wear':'wears'}</small>`+
   (g.light?` · ${g.light} <small>light</small>`:'');
 }
 function lastWorn(g){
- if(!g.last)return g.wears.length?'Wear date unknown':'No dated wears';
+ if(g.unknown)return g.wears.length?'Logged · '+g.count+' regular, '+g.light+' light':'Wear date unknown';
+ if(!g.last)return g.wears.length?'Wear date unknown':g.ready?'Marked for wash':'Fresh';
  const days=(Date.parse(today())-Date.parse(g.last))/86400000;
  return 'Last worn '+(days===0?'today':days===1?'yesterday':days>1?`${days} days ago`:g.last);
 }
@@ -496,36 +586,52 @@ function row(id,symbol,title,subtitle,end='arrow'){
  <span>${title}<small>${esc(subtitle)}</small></span>${icon(end)}</button>`;
 }
 function entryLabel(r){
+ if(r.type==='unknown')return 'Wear count unknown';
  if(r.type==='wash')return 'Washed';
  if(r.type==='note')return r.text?'Garment note · '+esc(r.text):'Garment note cleared';
  if(r.type==='care')return r.stained?'Stain flagged'+(r.stainNote?' · '+esc(r.stainNote):''):r.ready?'Ready for wash':'Made available';
  return `+${r.quantity} ${r.light?'light ':''}${r.quantity===1?'wear':'wears'} · ${esc(r.wornOn||'date unknown')}`;
 }
-const cancelButton='<button type="button" class="secondary" id="back">Cancel</button>';
 function editEntry(g,kind){
  const past=kind==='past', stain=kind==='stain';
  const original=stain?g.stainNote:g.note;
  const title=past?'Add past wears':stain?'Stain':'Garment note';
- const fields=past?`<div class="pair"><label>Wear type<select id="wear-type"><option>Regular</option><option>Light</option></select></label>
+ const fields=past?`${g.unknown?'<p class="hint">The total is unknown. You can still log individual wears.</p>':'<label class="check-line"><input id="unknown" type="checkbox">I don’t know how many wears</label>'}
+ <fieldset id="known-fields"><div class="pair"><label>Wear type<select id="wear-type"><option>Regular</option><option>Light</option></select></label>
  <label>Quantity<input id="quantity" type="number" inputmode="numeric" min="1" max="999" value="1" required></label></div>
  <label>Date worn (optional)<input id="worn-on" type="date" max="${today()}"></label>
- <p class="hint">Leave blank if you don’t remember the date.</p>`:
+ <p class="hint">Leave blank if you don’t remember the date.</p></fieldset>
+ <div id="unknown-fields" hidden><p class="hint">Show “Unknown wears” until the next wash. Your existing entries stay in History.</p>
+ ${g.ready?'':'<label class="check-line"><input id="ready-too" type="checkbox">Also mark for wash</label>'}</div>`:
  `<label>${stain?'Where is the stain? (optional)':'What should you remember?'}
  <textarea id="entry-text" maxlength="500" placeholder="${stain?'Oil on the left sleeve':'Small hole near the hem'}">${esc(original)}</textarea></label>
  <p class="hint">${stain?'Marks this item for wash. The note appears in the wash list and clears after washing.':'Stays with the garment after washing.'} Shared with wardrobe members.</p>
  ${stain&&g.stained?'<button type="button" id="clear-stain" class="quiet">Clear stain flag</button>':''}`;
  async function save(clear=false){
   const current=project(state.records).find(x=>x.id===g.id);
-  if(!current || (stain && (current.stained!==g.stained || current.stainNote!==original || current.ready!==g.ready)) ||
+  if(!current || (past && current.unknown!==g.unknown) || (stain && (current.stained!==g.stained || current.stainNote!==original || current.ready!==g.ready)) ||
    (kind==='note' && current.note!==original))throw new Error('This item changed. Reopen it to review.');
+  if(past && $('unknown')?.checked){
+   const changes=[record('unknown',{garmentId:g.id})];
+   if($('ready-too')?.checked && !current.ready)changes.push(careRecord(current,true,false));
+   await add(changes);
+   detailDialog(g.id,'Wear count marked unknown');
+   return;
+  }
   const text=$('entry-text')?.value.trim();
   const r=past?record('wear',{garmentId:g.id,light:$('wear-type').value==='Light',quantity:Number($('quantity').value),wornOn:$('worn-on').value||null}):
    stain?careRecord(g,true,!clear,clear?'':text):record('note',{garmentId:g.id,text});
   if(past||clear||text!==original||(stain&&!g.stained))await add([r]);
   detailDialog(g.id,past?'Past wears added':clear?'Stain cleared':'Saved');
  }
- dialog(title,fields,cancelButton+saveButton(past?'Add past wears':stain&&!g.stained?'Flag stain':'Save'),()=>save());
- $('back').onclick=()=>detailDialog(g.id);
+ dialog(title,fields,saveButton(past?'Add past wears':stain&&!g.stained?'Flag stain':'Save'),()=>save(),()=>detailDialog(g.id));
+ hasDraft=()=>past?($('unknown')?.checked || $('quantity').value!=='1'||$('wear-type').value!=='Regular'||!!$('worn-on').value):$('entry-text').value!==original;
+ if($('unknown'))$('unknown').onchange=e=>{
+  const unknown=e.target.checked;
+  $('known-fields').hidden=$('known-fields').disabled=unknown;
+  $('unknown-fields').hidden=!unknown;
+  $('dialog-actions').querySelector('button').textContent=unknown?'Mark unknown':'Add past wears';
+ };
  if($('clear-stain'))$('clear-stain').onclick=()=>save(true).catch(e=>$('form-error').textContent=e.message);
 }
 function detailDialog(id,message=''){
@@ -547,12 +653,12 @@ function detailDialog(id,message=''){
  ${row('edit-stain','stain',g.stained?'Pretreat stain':'Flag a stain',g.stainNote||(g.stained?'Add a location or clear the flag':'Include in the next wash'),'edit')}
  </div>
  <div class="actions-list">
- ${row('past','calendar','Add past wears','Regular or light, with an optional date')}
- ${g.wears.length||g.ready?row('single-wash','wash','Record a wash','Just this garment'):''}
+ ${row('past','calendar','Add past wears','Regular, light or an unknown count')}
+ ${g.unknown||g.wears.length||g.ready?row('single-wash','wash','Record a wash','Just this garment'):''}
  </div>
  <details id="timeline"><summary>History · ${history.length}</summary><ul class="history">${items||'<li>No entries yet</li>'}</ul></details>
  <details class="manage"><summary>Manage garment</summary><button type="button" id="delete-garment" class="quiet">${icon('trash')} Delete garment</button></details>`,
- saveButton('Done'),async()=>$('dialog').close());
+ '',null);
  $('dialog-content').scrollTop=0;
  $('edit-note').onclick=()=>editEntry(g,'note');
  $('edit-stain').onclick=()=>editEntry(g,'stain');
@@ -566,8 +672,7 @@ function detailDialog(id,message=''){
    $('timeline').open=true;
   };
   if(entry.type==='wash'&&entry.wearIds.some(i=>!events.has(i))){
-   dialog('Undo entire wash?','<p>This also restores the other garments in this load.</p>',cancelButton+saveButton('Undo load'),undo);
-   $('back').onclick=()=>detailDialog(id);
+   dialog('Undo entire wash?','<p>This also restores the other garments in this load.</p>',saveButton('Undo load'),undo,()=>detailDialog(id));
   }else{
    b.disabled=true;
    try{await undo();}catch(e){b.disabled=false;$('form-error').textContent=e.message;}
@@ -575,20 +680,19 @@ function detailDialog(id,message=''){
  });
  $('delete-garment').onclick=()=>{
   dialog('Delete garment?','<p>This hides the garment for everyone in the wardrobe. You can restore it in Settings under Deleted garments.</p>',
-   cancelButton+'<button type="submit" class="danger">Delete garment</button>',async()=>{
+   '<button type="submit" class="danger">Delete garment</button>',async()=>{
     const deletion=record('delete',{garmentId:id});
     await add([deletion]);
     $('dialog').close();
     notify('Garment deleted',[deletion.id]);
-   });
-  $('back').onclick=()=>detailDialog(id);
+   },()=>detailDialog(id));
  };
 }
 function recycleDialog(){
  const removed=deletedGarments(state.records);
  dialog('Deleted garments',`<ul class="history">${removed.map(g=>`<li>${g.photo?`<img width="44" height="44" alt="" src="${esc(g.photo)}">`:''}
  <span>${esc(g.name||g.group)}</span><button type="button" class="quiet" data-restore="${g.id}">Restore</button></li>`).join('')||'<li>No deleted garments</li>'}</ul>`,
- saveButton('Done'),async()=>$('dialog').close());
+ '',null,settingsDialog);
  document.querySelectorAll('[data-restore]').forEach(b=>b.onclick=async()=>{
   b.disabled=true;
   try{
@@ -644,7 +748,7 @@ function washDialog(id){
   if(!items.length)return '';
   return `<h3 class="section-title">${name} · ${items.length}</h3>`+items.map(g=>`
    <label class="wash-row">
-    <input type="checkbox" name="wash-item" value="${g.id}" ${g.ready||id?'checked':''} ${g.ready||g.wears.length?'':'disabled'}>
+    <input type="checkbox" name="wash-item" value="${g.id}" ${g.ready||id?'checked':''} ${g.ready||g.unknown||g.wears.length?'':'disabled'}>
     ${g.photo?`<img src="${esc(g.photo)}" alt="">`:''}
     <span>${esc(g.name||g.group)}<br><small>${counts(g)}</small>
     ${g.stained?`<strong class="warning">${esc(g.stainNote||'Pretreat stain')}</strong>`:''}</span>
@@ -662,7 +766,7 @@ function washDialog(id){
    $('dialog').close();
    celebrate('wash');
    notify('Wash recorded',[r.id]);
-  });
+  },id?()=>detailDialog(id):null);
  if(!id)$('all-worn').onclick=()=>document.querySelectorAll('[name=wash-item]:enabled').forEach(c=>c.checked=true);
 }
 async function reminderDialog(){
@@ -677,7 +781,7 @@ async function reminderDialog(){
  <button type="button" id="enable-push" class="primary" disabled>Enable reminders</button>
  <button type="button" id="disable-push" class="secondary" hidden>Turn off</button>`:
  '<p>On iPhone or iPad, add Wearlog to your Home Screen from Safari and open the installed app. Requires iOS or iPadOS 16.4 or later. Otherwise, use a browser that supports Web Push.</p>',
- saveButton('Done'),async()=>settingsDialog());
+ '',null,settingsDialog);
  if(!capable)return;
  const status=$('reminder-status'), enable=$('enable-push'), disable=$('disable-push'), time=$('reminder-time');
  time.value='20:00';
@@ -720,7 +824,7 @@ async function reminderDialog(){
   };
  }catch(e){error(e);}
 }
-function settingsDialog(){const key = scope;dialog('Settings',`${key?row('reminders','bell','Daily reminder','Only on days without a logged wear')+row('recycle','trash','Deleted garments','Restore items in this wardrobe'):''}<div class="app-version"><span>App version ${esc(updater.version)}</span><button type="button" class="secondary" id="update-app">Update &amp; reload</button></div><p class="hint" id="update-status">Updates app files while keeping your wardrobe and pending entries.</p><p class="hint">Changes save on this device immediately and sync when you open the app with an internet connection. If your session expires, sign in when prompted.</p><button type="button" class="secondary backup-action" id="export">Export wardrobe backup</button><label>Restore or merge a backup<input id="import" type="file" accept="application/json,.json"></label><p class="hint">Exports contain garment photos and history. Keep a backup of pending entries before clearing browser data.</p>`,saveButton('Done'),async()=>{$('dialog').close();});
+function settingsDialog(){const key = scope;dialog('Settings',`${key?row('reminders','bell','Daily reminder','Only on days without a logged wear')+row('recycle','trash','Deleted garments','Restore items in this wardrobe'):''}<div class="app-version"><span>App version ${esc(updater.version)}</span><button type="button" class="secondary" id="update-app">Update &amp; reload</button></div><p class="hint" id="update-status">Updates app files while keeping your wardrobe and pending entries.</p><p class="hint">Changes save on this device immediately and sync when you open the app with an internet connection. If your session expires, sign in when prompted.</p><button type="button" class="secondary backup-action" id="export">Export wardrobe backup</button><label>Restore or merge a backup<input id="import" type="file" accept="application/json,.json"></label><p class="hint">Exports contain garment photos and history. Keep a backup of pending entries before clearing browser data.</p>`,'',null);
  if(key)$('reminders').onclick=reminderDialog;
  if(key)$('recycle').onclick=recycleDialog;
  $('export').disabled = $('import').disabled = !key;
@@ -835,7 +939,7 @@ function enterInvite() {
     return;
    }
    stream = camera;
-   const {default: decode} = await import('./qr-decoder.js?v=build-0660326e6144');
+   const {default: decode} = await import('./qr-decoder.js?v=build-0d03ce0c916a');
    if (generation !== session) return;
    video.srcObject = stream;
    video.hidden = false;
@@ -1049,7 +1153,7 @@ $('signin').onclick = () => {
  const token = inviteToken();
  location.assign('/auth/resume' + (token ? '?invite=' + encodeURIComponent(token) : ''));
 };
-$('close').onclick=()=>$('dialog').close();$('filter').onchange=render;
+$('filter').onchange=render;
 $('sort').onchange = async event => {
  const order = event.target.value;
  try {
