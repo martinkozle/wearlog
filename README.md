@@ -17,7 +17,7 @@ Screenshots use a demo wardrobe. [Photo credits and screenshot generation](docs/
 
 ## Wardrobes
 
-Name your first wardrobe after signing in. Open the **Wardrobes** menu to create another wardrobe or switch the garments you see and wash. Offline entries sync back to the wardrobe where you logged them.
+Name your first wardrobe after signing in. Swipe right from near the left edge to open Wardrobes. Swipe left across the drawer to close it, or tap outside. A short pull returns it to its starting position. Open the **Wardrobes** menu to create another wardrobe or switch the garments you see and wash. Offline entries sync back to the wardrobe where you logged them.
 
 Under **Manage** next to a wardrobe, any member can share a single-use invite by link or QR code. It expires in seven days. The recipient signs in through Cloudflare Access and confirms which wardrobe to join. In the installed app, choose **Join with an invite** and scan the QR code, paste the link, or enter the eight-character code to use the app’s existing session. Members can invite others, log wears and washes, and add or delete garments. History shows who logged each entry. When someone leaves, their past entries stay. The final member can confirm deletion of the wardrobe and its history.
 
