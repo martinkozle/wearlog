@@ -1,3 +1,4 @@
+import {reminders, sendReminders} from './reminders.js';
 import {createRemoteJWKSet, jwtVerify} from 'jose';
 import {validateRecord, photoHash, normalizeInviteCode} from '../web/schema.js';
 import {accountId, cleanWardrobePhotos, displayName, findMembership, manageWardrobes, photoKey} from './wardrobes.js';
@@ -59,6 +60,7 @@ async function handle(request,env,ctx) {
   }
 
   const db = env.DB.withSession('first-primary');
+  if(path==='/api/reminders')return reminders({db,request,user,env,readJson,json,problem});
   if (/^\/api\/(wardrobes|invites)(?:\/|$)/.test(path)) {
     const response = await manageWardrobes({db, request, url, user, json, problem, readJson, env});
     if (path === '/api/wardrobes' || path.endsWith('/leave')) {
@@ -134,6 +136,7 @@ async function handle(request,env,ctx) {
 
 export default {
   async scheduled(_event, env) {
+    await sendReminders(env, new Date(_event.scheduledTime)).catch(()=>console.error("Reminder check failed"));
     await cleanWardrobePhotos(env);
     await env.DB.prepare('DELETE FROM wardrobe_invites WHERE expires_at <= ?').bind(Date.now()).run();
   },

@@ -62,3 +62,9 @@ Use `cf` resource commands or Cloudflare's API to inspect deployments, query D1,
 Before a destructive database change, export D1 and copy the photo bucket. The in-app JSON backup is a portable copy of the wardrobe on that device, including unsynced entries. Keep a copy outside Cloudflare for recovery.
 
 Cloudflare Workers and D1 free limits stop operations when exhausted. R2 Standard includes a free allowance and charges beyond it. Check account usage and configure billing alerts; Worker spending controls do not cap R2 charges. Photo uploads are bounded to 600 KB each. Consult current product pricing before enabling paid plans.
+
+## Optional daily Web Push
+
+Apply migration 0003 and keep the existing quarter-hour cron trigger. Store a stable, private P-256 ECDSA signing JWK as the Worker secret `PUSH_KEY`, with an additional `subject` property containing a contact HTTPS or mailto URI for VAPID. Preserve this secret across deployments. Rotating it requires resubscribing devices. Without this secret the reminder API is disabled.
+
+The device opts in using the public key. Only the generic service-worker notification uses push. Subscription endpoints are sensitive and stay in D1 alongside the account, email, time zone, chosen time and last claimed date. A device can turn reminders off to delete its row. The scheduler removes expired subscriptions on HTTP 404 or 410. Push accepts Apple, Google FCM and Mozilla endpoints.

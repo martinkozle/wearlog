@@ -1,7 +1,7 @@
-import qrcode from './qrcode.js?v=2026.11.18.11';
-import {createUpdater} from './updates.js?v=2026.11.18.11';
-import {project, sortGarments} from './model.js?v=2026.11.18.11';
-import {validateRecord, photoHash, normalizeInviteCode} from './schema.js?v=2026.11.18.11';
+import qrcode from './qrcode.js?v=build-0660326e6144';
+import {createUpdater} from './updates.js?v=build-0660326e6144';
+import {project, sortGarments, activeRecords, deletedGarments} from './model.js?v=build-0660326e6144';
+import {validateRecord, photoHash, normalizeInviteCode} from './schema.js?v=build-0660326e6144';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateLabel = s => new Date(s).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
@@ -164,18 +164,20 @@ function render() {
   return `<h2 class="rack">${ready?'Ready for wash':'Available'} <span>${items.length}</span></h2>`+items.map(card).join('');
  }).join(''):`<div class="empty">${shirtIcon}<h2>${filter?'No garments in this group':'No garments yet'}</h2><p>Add a photo, choose a wash group, and start counting wears.</p><button class="primary" id="empty-add">Add garment</button></div>`;
  $('empty-add')?.addEventListener('click',addDialog);
- document.querySelectorAll('[data-notes]').forEach(b=>b.onclick=()=>notesDialog(shown.find(g=>g.id===b.dataset.notes)));
+ document.querySelectorAll('[data-notes]').forEach(b=>b.onclick=()=>detailDialog(b.dataset.notes));
  document.querySelectorAll('[data-care]').forEach(b=>b.onclick=async()=>{
   b.disabled=true;
   const g=shown.find(item=>item.id===b.dataset.care);
+  const rect=b.getBoundingClientRect();
   const stain=b.dataset.action==='stain';
   const r=careRecord(g,stain||!g.ready,stain&&!g.stained);
   try{
    await add([r]);
+   if(r.ready)celebrate('ready',rect);
    notify(stain?(r.stained?'Stain flagged':'Stain cleared'):r.ready?'Ready for wash':'Available again',[r.id]);
   }catch(e){b.disabled=false;notify(e.message);}
  });
- document.querySelectorAll('[data-wear]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=record('wear',{garmentId:b.dataset.wear,light:b.hasAttribute("data-light"),quantity:1,wornOn:today()});await add([r]);notify(r.light?'Light wear saved':'Wear saved',[r.id]);}catch(e){notify('Could not save: '+e.message);b.disabled=false;}});
+ document.querySelectorAll('[data-wear]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const rect=b.getBoundingClientRect();const r=record('wear',{garmentId:b.dataset.wear,light:b.hasAttribute("data-light"),quantity:1,wornOn:today()});await add([r]);celebrate(r.light?'light':'wear',rect);notify(r.light?'Light wear saved':'Wear saved',[r.id]);}catch(e){notify('Could not save: '+e.message);b.disabled=false;}});
  document.querySelectorAll('[data-detail]').forEach(b=>b.onclick=()=>detailDialog(b.dataset.detail));
 }
 function scheduleSync(delay=30000) {
@@ -332,7 +334,7 @@ function sync() {
  })();
  return syncTask;
 }
-function dialog(title,content,buttons,onSubmit){$('dialog').onpaste=null;$('dialog').onclose=null;$('dialog').oncancel=null;$('dialog-title').textContent=title;$('dialog-content').innerHTML=content;$('dialog-actions').innerHTML=buttons;$('form-error').textContent='';$('form').onsubmit=async e=>{e.preventDefault();const submit=$('form').querySelector('[type=submit]');if(submit)submit.disabled=true;try{await onSubmit();}catch(err){$('form-error').textContent=err.message;}finally{if(submit)submit.disabled=submit.dataset.unavailable==='true';}};$('dialog').showModal();}
+function dialog(title,content,buttons,onSubmit){$('dialog').onpaste=null;$('dialog').onclose=null;$('dialog').oncancel=null;$('dialog-title').textContent=title;$('dialog-content').innerHTML=content;$('dialog-actions').innerHTML=buttons;$('form-error').textContent='';$('form').onsubmit=async e=>{e.preventDefault();const submit=$('form').querySelector('[type=submit]');if(submit)submit.disabled=true;try{await onSubmit();}catch(err){$('form-error').textContent=err.message;}finally{if(submit)submit.disabled=submit.dataset.unavailable==='true';}};$('dialog-content').scrollTop=0;if(!$('dialog').open)$('dialog').showModal();else $('close').focus({preventScroll:true});}
 const saveButton = text => `<button type="submit" class="primary">${text}</button>`;
 function addDialog(){
  const key = scope;
@@ -461,7 +463,7 @@ function card(g){
    <div class="card-meta"><span class="count">${counts(g)}</span><span class="group-name">${esc(g.group)}</span></div>
    ${g.name?`<h3>${esc(g.name)}</h3>`:''}
    <p class="last">${esc(lastWorn(g))}</p>
-   ${g.note||g.stained?`<button class="quiet notes-link" data-notes="${g.id}">${g.stained?'Edit notes':'Garment note'}</button>`:''}
+   ${g.note||g.stained?`<button class="quiet notes-link" data-notes="${g.id}">${icon(g.stained?'stain':'note')} ${g.stained?'Stain':'Note'}</button>`:''}
    <div class="quick">${g.ready?
     `<button class="wear" data-care="${g.id}" data-action="stain">${g.stained?'Clear stain':'Flag stain'}</button>`:
     `<button class="wear" data-wear="${g.id}" aria-label="+1 Wear now">+1 Wear</button>
@@ -474,47 +476,165 @@ function card(g){
 function careRecord(g,ready,stained,stainNote=''){
  return record('care',{garmentId:g.id,ready,stained,stainNote});
 }
-function notesDialog(g){
- dialog('Notes · '+(g.name||g.group),`
-  <label>Garment note<textarea id="permanent" maxlength="500" placeholder="Small hole near the hem">${esc(g.note)}</textarea></label>
-  <p class="hint">Stays after washing. Visible to everyone in this wardrobe.</p>
-  ${g.stained?`<label>Stain note<textarea id="temporary" maxlength="500" placeholder="Oil spot near the left sleeve">${esc(g.stainNote)}</textarea></label>
-  <p class="hint">Shown in the wash list. Clears when washed.</p>`:''}`,saveButton('Save notes'),async()=>{
-   const changes=[];
-   const text=$('permanent').value.trim();
-   if(text!==g.note)changes.push(record('note',{garmentId:g.id,text}));
-   if(g.stained && $('temporary').value.trim()!==g.stainNote){
-    const current=project(state.records).find(item=>item.id===g.id);
-    if(!current?.stained || current.stainNote!==g.stainNote)throw new Error('Stain changed. Reopen notes to review.');
-    changes.push(careRecord(g,true,true,$('temporary').value.trim()));
-   }
-   if(changes.length)await add(changes);
-   $('dialog').close();
-   notify('Notes saved',changes.map(r=>r.id));
- });
+const paths={
+ bell:'M5 10a7 7 0 0 1 14 0v5l2 3H3l2-3zM10 21h4',
+ note:'M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9M8 16l4-1L22 5l-3-3L9 12zM16 5l3 3',
+ stain:'M12 2C9 7 4 11 4 14a8 8 0 0 0 16 0c0-3-5-7-8-12ZM8 14q0 3 3 4',
+ edit:'M4 20l4-1L21 6l-3-3L5 16zM15 6l3 3',
+ trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7',
+ calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4M17 3v4M3 10h18M9 15h6M12 12v6',
+ wash:'M5 3h14v18H5zM5 8h14M8 5.5h1M12 11a3.5 3.5 0 1 0 .01 0',
+ arrow:'M9 6l6 6-6 6',
+ undo:'M9 4L3 10l6 6M3 10h11q7 0 7 9',
+ check:'M4 12l5 5L20 6'
+};
+function icon(name){
+ return `<svg class="glyph" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`;
+}
+function row(id,symbol,title,subtitle,end='arrow'){
+ return `<button type="button" class="action-row" id="${id}"><span class="tile">${icon(symbol)}</span>
+ <span>${title}<small>${esc(subtitle)}</small></span>${icon(end)}</button>`;
 }
 function entryLabel(r){
  if(r.type==='wash')return 'Washed';
- if(r.type==='care')return r.stained?'Stain flagged':r.ready?'Ready for wash':'Made available';
+ if(r.type==='note')return r.text?'Garment note · '+esc(r.text):'Garment note cleared';
+ if(r.type==='care')return r.stained?'Stain flagged'+(r.stainNote?' · '+esc(r.stainNote):''):r.ready?'Ready for wash':'Made available';
  return `+${r.quantity} ${r.light?'light ':''}${r.quantity===1?'wear':'wears'} · ${esc(r.wornOn||'date unknown')}`;
 }
-function detailDialog(id){const g=project(state.records).find(g=>g.id===id);const washes=state.records.filter(r=>r.type==='wash'&&r.wearIds.some(i=>g.history.some(w=>w.id===i)));const undone=new Set(state.records.filter(r=>r.type==='undo').flatMap(r=>r.eventIds));const history=[...g.history,...washes.filter(r=>!undone.has(r.id))].sort((a,b)=>b.recordedAt.localeCompare(a.recordedAt));
- dialog(g.name||g.group,`<div class="detail-summary">${g.photo?`<img class="detail-photo" src="${esc(g.photo)}" alt="">`:''}<div><span class="count">${counts(g)}</span><p class="hint">Since washing · ${esc(g.group)}</p></div></div><button type="button" id="edit-notes" class="secondary">${g.note||g.stained?'Edit notes':'Add garment note'}</button>
- <h3 class="section-title">Past wears</h3>
- <label>Type<select id="wear-type"><option>Regular</option><option>Light</option></select></label>
- <label>Number of wears<input id="quantity" type="number" min="1" max="999" value="1" required></label><label>Wear date (optional)<input id="worn-on" type="date"></label><p class="hint">Leave the date blank for past wears with an unknown date. We always keep the time you logged them.</p><h3 class="section-title">History</h3><ul class="history">${history.map(r=>`<li><span>${entryLabel(r)}<small>${r.actor ? esc(r.actor.name) : 'Logged before sharing'} · ${esc(dateLabel(r.recordedAt))}</small></span><button type="button" class="quiet" data-undo="${esc(r.id)}">Undo</button></li>`).join('')||'<li>No wears logged yet.</li>'}</ul>`,saveButton('Add past wears')+'<button type="button" class="secondary" id="single-wash">Wash this</button><button type="button" class="danger" id="delete-garment">Delete</button>',async()=>{const r=record('wear',{garmentId:id,light:$('wear-type').value==='Light',quantity:Number($('quantity').value),wornOn:$('worn-on').value||null});await add([r]);$('dialog').close();notify('Wears saved',[r.id]);});
- $('edit-notes').onclick=()=>{$('dialog').close();notesDialog(g);};
- document.querySelectorAll('[data-undo]').forEach(b=>b.onclick=async()=>{try{await add([record('undo',{eventIds:[b.dataset.undo]})]);$('dialog').close();notify('Entry undone');}catch(e){$('form-error').textContent=e.message;}});$('single-wash').onclick=()=>{$('dialog').close();washDialog(id);};
- $('delete-garment').onclick = () => {
-  $('dialog').close();
-  dialog('Delete garment?', '<p class="hint">The garment will disappear from this wardrobe for everyone.</p>', saveButton('Delete garment'), async () => {
-   const deletion = record('delete', {garmentId: id});
-   await add([deletion]);
-   $('dialog').close();
-   notify('Garment deleted');
-  });
+const cancelButton='<button type="button" class="secondary" id="back">Cancel</button>';
+function editEntry(g,kind){
+ const past=kind==='past', stain=kind==='stain';
+ const original=stain?g.stainNote:g.note;
+ const title=past?'Add past wears':stain?'Stain':'Garment note';
+ const fields=past?`<div class="pair"><label>Wear type<select id="wear-type"><option>Regular</option><option>Light</option></select></label>
+ <label>Quantity<input id="quantity" type="number" inputmode="numeric" min="1" max="999" value="1" required></label></div>
+ <label>Date worn (optional)<input id="worn-on" type="date" max="${today()}"></label>
+ <p class="hint">Leave blank if you don’t remember the date.</p>`:
+ `<label>${stain?'Where is the stain? (optional)':'What should you remember?'}
+ <textarea id="entry-text" maxlength="500" placeholder="${stain?'Oil on the left sleeve':'Small hole near the hem'}">${esc(original)}</textarea></label>
+ <p class="hint">${stain?'Marks this item for wash. The note appears in the wash list and clears after washing.':'Stays with the garment after washing.'} Shared with wardrobe members.</p>
+ ${stain&&g.stained?'<button type="button" id="clear-stain" class="quiet">Clear stain flag</button>':''}`;
+ async function save(clear=false){
+  const current=project(state.records).find(x=>x.id===g.id);
+  if(!current || (stain && (current.stained!==g.stained || current.stainNote!==original || current.ready!==g.ready)) ||
+   (kind==='note' && current.note!==original))throw new Error('This item changed. Reopen it to review.');
+  const text=$('entry-text')?.value.trim();
+  const r=past?record('wear',{garmentId:g.id,light:$('wear-type').value==='Light',quantity:Number($('quantity').value),wornOn:$('worn-on').value||null}):
+   stain?careRecord(g,true,!clear,clear?'':text):record('note',{garmentId:g.id,text});
+  if(past||clear||text!==original||(stain&&!g.stained))await add([r]);
+  detailDialog(g.id,past?'Past wears added':clear?'Stain cleared':'Saved');
+ }
+ dialog(title,fields,cancelButton+saveButton(past?'Add past wears':stain&&!g.stained?'Flag stain':'Save'),()=>save());
+ $('back').onclick=()=>detailDialog(g.id);
+ if($('clear-stain'))$('clear-stain').onclick=()=>save(true).catch(e=>$('form-error').textContent=e.message);
+}
+function detailDialog(id,message=''){
+ const g=project(state.records).find(x=>x.id===id);
+ if(!g){$('dialog').close();return;}
+ const active=activeRecords(state.records);
+ const events=new Set(g.history.map(r=>r.id));
+ const history=active.filter(r=>events.has(r.id)||(r.type==='note'&&r.garmentId===id)||
+  (r.type==='wash'&&r.wearIds.some(i=>events.has(i)))).sort((a,b)=>b.recordedAt.localeCompare(a.recordedAt));
+ const items=history.map(r=>`<li><span>${entryLabel(r)}<small>${esc(r.actor?.name||'Before sharing')} · ${esc(dateLabel(r.recordedAt))}</small></span>
+ <button type="button" class="quiet" data-undo="${r.id}">Undo</button></li>`).join('');
+ dialog(g.name||g.group,`<div class="detail-summary">
+ ${g.photo?`<img class="detail-photo" src="${esc(g.photo)}" alt="">`:''}
+ <div><small>${esc(g.group)} · ${g.ready?'Ready for wash':'Available'}</small>
+ <div class="count">${counts(g)}</div><small>${esc(lastWorn(g))}</small></div></div>
+ ${message?`<p role="status" class="success">${icon('check')} ${message}</p>`:''}
+ <div class="actions-list">
+ ${row('edit-note','note','Garment note',g.note||'Keep a note between washes','edit')}
+ ${row('edit-stain','stain',g.stained?'Pretreat stain':'Flag a stain',g.stainNote||(g.stained?'Add a location or clear the flag':'Include in the next wash'),'edit')}
+ </div>
+ <div class="actions-list">
+ ${row('past','calendar','Add past wears','Regular or light, with an optional date')}
+ ${g.wears.length||g.ready?row('single-wash','wash','Record a wash','Just this garment'):''}
+ </div>
+ <details id="timeline"><summary>History · ${history.length}</summary><ul class="history">${items||'<li>No entries yet</li>'}</ul></details>
+ <details class="manage"><summary>Manage garment</summary><button type="button" id="delete-garment" class="quiet">${icon('trash')} Delete garment</button></details>`,
+ saveButton('Done'),async()=>$('dialog').close());
+ $('dialog-content').scrollTop=0;
+ $('edit-note').onclick=()=>editEntry(g,'note');
+ $('edit-stain').onclick=()=>editEntry(g,'stain');
+ $('past').onclick=()=>editEntry(g,'past');
+ if($('single-wash'))$('single-wash').onclick=()=>washDialog(id);
+ document.querySelectorAll('[data-undo]').forEach(b=>b.onclick=async()=>{
+  const entry=history.find(r=>r.id===b.dataset.undo);
+  const undo=async()=>{
+   await add([record('undo',{eventIds:[entry.id]})]);
+   detailDialog(id,'Entry undone');
+   $('timeline').open=true;
+  };
+  if(entry.type==='wash'&&entry.wearIds.some(i=>!events.has(i))){
+   dialog('Undo entire wash?','<p>This also restores the other garments in this load.</p>',cancelButton+saveButton('Undo load'),undo);
+   $('back').onclick=()=>detailDialog(id);
+  }else{
+   b.disabled=true;
+   try{await undo();}catch(e){b.disabled=false;$('form-error').textContent=e.message;}
+  }
+ });
+ $('delete-garment').onclick=()=>{
+  dialog('Delete garment?','<p>This hides the garment for everyone in the wardrobe. You can restore it in Settings under Deleted garments.</p>',
+   cancelButton+'<button type="submit" class="danger">Delete garment</button>',async()=>{
+    const deletion=record('delete',{garmentId:id});
+    await add([deletion]);
+    $('dialog').close();
+    notify('Garment deleted',[deletion.id]);
+   });
+  $('back').onclick=()=>detailDialog(id);
  };
-
+}
+function recycleDialog(){
+ const removed=deletedGarments(state.records);
+ dialog('Deleted garments',`<ul class="history">${removed.map(g=>`<li>${g.photo?`<img width="44" height="44" alt="" src="${esc(g.photo)}">`:''}
+ <span>${esc(g.name||g.group)}</span><button type="button" class="quiet" data-restore="${g.id}">Restore</button></li>`).join('')||'<li>No deleted garments</li>'}</ul>`,
+ saveButton('Done'),async()=>$('dialog').close());
+ document.querySelectorAll('[data-restore]').forEach(b=>b.onclick=async()=>{
+  b.disabled=true;
+  try{
+   await add([record('undo',{eventIds:removed.find(g=>g.id===b.dataset.restore).deletionIds})]);
+   recycleDialog();
+  }catch(e){b.disabled=false;$('form-error').textContent=e.message;}
+ });
+}
+// Anchor feedback to the original tap even if sorting moves the garment.
+function celebrate(kind,rect){
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches || !Element.prototype.animate)return;
+ const wash=kind==='wash', light=kind==='light';
+ const x=rect?rect.left+rect.width/2:innerWidth/2;
+ const y=rect?rect.top+rect.height/2:innerHeight*.72;
+ const layer=document.createElement('div');
+ layer.className='celebration';
+ layer.setAttribute('aria-hidden','true');
+ document.body.append(layer);
+ const piece=(cls,left,top)=>{
+  const el=document.createElement('span');
+  el.className=cls;
+  el.style.left=left+'px';
+  el.style.top=top+'px';
+  layer.append(el);
+  return el;
+ };
+ const amount=wash?42:light?9:16;
+ for(let i=0;i<amount;i++){
+  const angle=Math.PI*2*i/amount, reach=(light?42:75)*(0.6+Math.random());
+  const size=wash?10+36*Math.random():4+5*Math.random();
+  const p=piece(wash?'bubble':'spark',wash?Math.random()*innerWidth:x,wash?innerHeight+32:y);
+  p.style.width=p.style.height=size+'px';
+  if(!wash)p.style.background=['#419677','#efae43','#78c8ae','#f78766'][i%4];
+  const dx=Math.cos(angle)*reach, dy=wash?-innerHeight*(.45+.65*Math.random()):Math.sin(angle)*reach-45;
+  p.animate([{transform:'scale(.2)',opacity:0},{offset:.22,opacity:1},
+   {offset:.8,transform:`translate(${dx}px,${dy}px) scale(1)`,opacity:.95},
+   {transform:`translate(${dx*1.15}px,${dy+(wash?-35:12)}px) scale(${wash?1.45:.4})`,opacity:0}],
+   {duration:wash?1250:640,delay:Math.random()*(wash?400:90),easing:'ease-out',fill:'both'});
+ }
+ const badge=piece('reward',x,y);
+ badge.textContent=wash?'✧ Fresh again ✧':light?'+1 Light':kind==='ready'?'✓ Ready':'+1 Wear';
+ badge.animate([{transform:'translate(-50%,-20%) scale(.5)',opacity:0},
+  {offset:.23,transform:'translate(-50%,-120%) scale(1.12)',opacity:1},
+  {offset:.67,transform:'translate(-50%,-160%) scale(1)',opacity:1},
+  {transform:'translate(-50%,-210%)',opacity:0}],{duration:wash?1500:900,fill:'both'});
+ setTimeout(()=>layer.remove(),1800);
 }
 function washDialog(id){
  const garments=project(state.records).filter(g=>id?g.id===id:!$('filter').value||g.group===$('filter').value);
@@ -540,11 +660,69 @@ function washDialog(id){
    const r=record('wash',{wearIds:refs});
    await add([r]);
    $('dialog').close();
+   celebrate('wash');
    notify('Wash recorded',[r.id]);
   });
  if(!id)$('all-worn').onclick=()=>document.querySelectorAll('[name=wash-item]:enabled').forEach(c=>c.checked=true);
 }
-function settingsDialog(){const key = scope;dialog('Settings',`<div class="app-version"><span>App version ${esc(updater.version)}</span><button type="button" class="secondary" id="update-app">Update &amp; reload</button></div><p class="hint" id="update-status">Updates app files while keeping your wardrobe and pending entries.</p><p class="hint">Changes save on this device immediately and sync when you open the app with an internet connection. If your session expires, sign in when prompted.</p><button type="button" class="secondary backup-action" id="export">Export wardrobe backup</button><label>Restore or merge a backup<input id="import" type="file" accept="application/json,.json"></label><p class="hint">Exports contain garment photos and history. Keep a backup of pending entries before clearing browser data.</p>`,saveButton('Done'),async()=>{$('dialog').close();});
+async function reminderDialog(){
+ const account=profile.account;
+ const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+ const capable='serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+ const times=Array.from({length:96},(_,i)=>String(Math.floor(i/4)).padStart(2,'0')+':'+String(i%4*15).padStart(2,'0'));
+ dialog('Daily reminder',capable?`<p>Remind me if I haven’t logged a regular or light wear today.</p>
+ <label>Time on this device<select id="reminder-time">${times.map(t=>`<option>${t}</option>`).join('')}</select></label>
+ <p class="hint">${esc(zone)} · Save again to change time zones. Only synced wears you logged across your wardrobes count.</p>
+ <p role="status" id="reminder-status">Checking this device…</p>
+ <button type="button" id="enable-push" class="primary" disabled>Enable reminders</button>
+ <button type="button" id="disable-push" class="secondary" hidden>Turn off</button>`:
+ '<p>On iPhone or iPad, add Wearlog to your Home Screen from Safari and open the installed app. Requires iOS or iPadOS 16.4 or later. Otherwise, use a browser that supports Web Push.</p>',
+ saveButton('Done'),async()=>settingsDialog());
+ if(!capable)return;
+ const status=$('reminder-status'), enable=$('enable-push'), disable=$('disable-push'), time=$('reminder-time');
+ time.value='20:00';
+ const request=body=>api('/api/reminders',{account,body});
+ const error=e=>{status.textContent=e.message==='AUTH_REQUIRED'?'Sign in again to change reminders.':e.message;};
+ try{
+  const {key}=await request();
+  const registration=await navigator.serviceWorker.getRegistration();
+  if(!registration?.active)throw new Error('Reload Wearlog to finish installing, then retry.');
+  const manager=registration.pushManager;
+  let sub=await manager.getSubscription();
+  const existing=sub?await request({action:'status',endpoint:sub.endpoint}):{};
+  function show(saved){
+   enable.disabled=false;
+   disable.hidden=!saved.time;
+   enable.textContent=saved.time?'Save time':'Enable reminders';
+   status.textContent=saved.time?`On · ${saved.time} (${saved.zone})`:'Off on this device';
+   if(saved.time)time.value=saved.time;
+  }
+  show(existing);
+  enable.onclick=async()=>{
+   enable.disabled=disable.disabled=true;
+   try{
+    if(Notification.permission!=='granted' && await Notification.requestPermission()!=='granted')
+     throw new Error('Allow notifications for Wearlog in your device settings.');
+    sub??=await manager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(atob(key),c=>c.charCodeAt(0))});
+    const selected=time.value;
+    await request({action:'enable',endpoint:sub.endpoint,time:selected,zone});
+    show({time:selected,zone});
+   }catch(e){error(e);}finally{enable.disabled=disable.disabled=false;}
+  };
+  disable.onclick=async()=>{
+   enable.disabled=disable.disabled=true;
+   try{
+    await request({action:'disable',endpoint:sub.endpoint});
+    show({});
+    await sub.unsubscribe();
+    sub=null;
+   }catch(e){error(e);}finally{enable.disabled=disable.disabled=false;}
+  };
+ }catch(e){error(e);}
+}
+function settingsDialog(){const key = scope;dialog('Settings',`${key?row('reminders','bell','Daily reminder','Only on days without a logged wear')+row('recycle','trash','Deleted garments','Restore items in this wardrobe'):''}<div class="app-version"><span>App version ${esc(updater.version)}</span><button type="button" class="secondary" id="update-app">Update &amp; reload</button></div><p class="hint" id="update-status">Updates app files while keeping your wardrobe and pending entries.</p><p class="hint">Changes save on this device immediately and sync when you open the app with an internet connection. If your session expires, sign in when prompted.</p><button type="button" class="secondary backup-action" id="export">Export wardrobe backup</button><label>Restore or merge a backup<input id="import" type="file" accept="application/json,.json"></label><p class="hint">Exports contain garment photos and history. Keep a backup of pending entries before clearing browser data.</p>`,saveButton('Done'),async()=>{$('dialog').close();});
+ if(key)$('reminders').onclick=reminderDialog;
+ if(key)$('recycle').onclick=recycleDialog;
  $('export').disabled = $('import').disabled = !key;
  $('update-app').onclick=()=>void updateApp($('update-app'),$('update-status'));
  $('export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({version:1,records:state.records})],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=`wearlog-${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
@@ -657,7 +835,7 @@ function enterInvite() {
     return;
    }
    stream = camera;
-   const {default: decode} = await import('./qr-decoder.js?v=2026.11.18.11');
+   const {default: decode} = await import('./qr-decoder.js?v=build-0660326e6144');
    if (generation !== session) return;
    video.srcObject = stream;
    video.hidden = false;

@@ -50,3 +50,12 @@ test('light wears stay separate and count half only for sorting',()=>{
  assert.deepEqual(sortGarments([g,other],'least'),[other,g]);
  assert.equal(project([garment,light,{type:'wash',wearIds:['l']}])[0].light,0);
 });
+
+test('undo deletion restores the garment and note undo reveals the previous note',()=>{
+ const before={type:'note',garmentId:'g',text:'Hem',id:'before',recordedAt:'2026-01-01T00:00:00Z'};
+ const records=[garment,wear('a'),before,{...before,text:'Cuff',id:'after',recordedAt:'2026-01-02T00:00:00Z'},{id:'d',type:'delete',garmentId:'g'}];
+ assert.equal(project(records).length,0);
+ const [restored]=project([...records,{type:'undo',eventIds:['d','after']}]);
+ assert.equal(restored.note,'Hem');
+ assert.equal(restored.count,1);
+});
